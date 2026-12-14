@@ -22,6 +22,7 @@
   <a href="#安全与隐私">安全与隐私</a> ·
   <a href="#项目结构与测试">项目结构</a> ·
   <a href="#更新日志">更新日志</a> ·
+  <a href="#上游仓库与致谢">上游仓库</a> ·
   <a href="#免责声明">免责声明</a>
 </p>
 
@@ -30,6 +31,8 @@
 ## 简介
 
 **ZFSoft Course Grabber** 是一款适配通用**正方教务系统**（[`https://jwxt.example.edu.cn/jwglxt`](https://jwxt.example.edu.cn/jwglxt)）的独立选课抢课工具，兼容绝大多数部署正方教务（`jwglxt`）的高校选课系统。
+
+> 本项目基于上游开源项目 [**ThisIsLittleSky/grabber**](https://github.com/ThisIsLittleSky/grabber)（[MIT License](LICENSE)）二次开发与功能增强。
 
 系统采用 **“虚拟浏览器过登录并抓取上下文模板 + 纯 HTTP 接口定时抢课”** 架构：无需长期开启页面 UI，支持从开选前自动刷新蹲守到开选后多类别课程自动匹配、自动提交、异常防卡死重试及保守冲突重选，并提供零第三方依赖的**本地可视化配置页面**与 **Windows 一键启动**支持。
 
@@ -187,7 +190,12 @@ npm test
 
 > 按时间倒序记录每次功能迭代、逻辑修正与界面调整（完整历史与 Git 提交保持一致）。
 
-### 2026-12-14 · v0.1.0 重建通用正方教务系统仓库（ZFSoft Course Grabber）
+### 2026-12-14 · 文档补充上游仓库归属并移除赞赏模块
+- **文档与仓库清理**（`README.md`、移除 `docs/paycode.jpg`）：
+  - 在 `README.md` 简介及新增的 `## 上游仓库与致谢` 章节中明确标注上游开源仓库 [`https://github.com/ThisIsLittleSky/grabber`](https://github.com/ThisIsLittleSky/grabber)（原作者 `ThisIsLittleSky`，MIT License）；
+  - 删除 `README.md` 中的 `## 赞赏` 章节并移除仓库内 `docs/paycode.jpg` 赞赏码图片。
+
+### `644d6b6` · 2026-12-14 · v0.1.0 重建通用正方教务系统仓库（ZFSoft Course Grabber）
 - **通用化去学校特定绑定与安全防误用**（`README.md`、`config.example.json`、`lib/config_io.js`、`grab.js`、`ui.js`、`public/config.html`、`lib/self_test.js`、`lib/live_query.js`、`.gitignore`）：
   - 移除特定高校名称、专属域名与个人测试示例数据，项目全面定位为通用正方教务系统（ZFSoft `jwglxt`）抢课工具；
   - 将默认示例地址统一改为 `https://jwxt.example.edu.cn/jwglxt`，并在 `lib/config_io.js` 新增 `isPlaceholderBase`，在 `grab.js` 启动与 `ui.js` `POST /api/start` 拦截未修改示例地址的启动操作，在配置页显示醒目提示横幅；
@@ -199,13 +207,11 @@ npm test
 
 ---
 
-## 赞赏
+## 上游仓库与致谢
 
-如果本项目帮到了你，欢迎请原作者喝杯咖啡：
-
-<p align="center">
-  <img src="docs/paycode.jpg" alt="赞赏码" width="200">
-</p>
+- **上游项目**：[`ThisIsLittleSky/grabber`](https://github.com/ThisIsLittleSky/grabber)（原作者：[ThisIsLittleSky](https://github.com/ThisIsLittleSky)）
+- **开源协议**：沿用上游 [MIT License](LICENSE)
+- **说明**：核心选课请求流水线、正方参数序列化、课程时间冲突判定及接口逆向文档源自上游仓库；本仓库在其基础上扩展了双页 Web 控制台、本地 `.xlsx`/`.zip` 课表导入、全校实况查余量与冲突标注、满员每轮盯盘唤醒、门次上限停轮报与换选自动回滚、人工锁课保护及配置热重载等功能。
 
 ## 免责声明
 
