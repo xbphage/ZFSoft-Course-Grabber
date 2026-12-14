@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>正方教务选课控制台 · 选课配置页</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>正方教务选课控制台</h1>
+      <nav class="page-nav" aria-label="页面切换">
+        <a href="/monitor" class="nav-link" id="navMonitor">📊 监控页</a>
+        <a href="/config" class="nav-link active" id="navConfig">⚙️ 配置页</a>
+      </nav>
+      <div class="pills">
+        <span id="runPill" class="pill"><span class="dot"></span><span id="runText">未运行</span></span>
+        <span id="statePill" class="pill"><span class="dot"></span><span id="stateText">会话: 未保存</span></span>
+        <span id="tplPill" class="pill"><span class="dot"></span><span id="tplText">模板: 未采集</span></span>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnClearSession" type="button" title="清除已保存的 state.json 与 templates.json，换号或页签变化时使用">清除缓存会话</button>
+      <button id="btnSave" type="button" class="btn-primary">保存配置</button>
+      <button id="btnStart" type="button" class="btn-success">保存并启动抢课</button>
+      <button id="btnStop" type="button" class="btn-danger" disabled>停止抢课</button>
+    </div>
+  </header>
+
+  <main class="page-wrap narrow">
+    <div id="runningHintBanner" class="banner info hidden" style="margin-bottom:14px;">
+      <span>抢课进程正在运行中 — 更改目标课程、干跑/实跑或策略开关后点击顶部「保存配置」，将在下一轮<strong>自动热重载生效</strong>（无需重登）。</span>
+      <a href="/monitor" class="btn-link btn-sm btn-primary">查看实时监控页</a>
+    </div>
+
+    <section class="stack">
+      <div class="card">
+        <h2>学校与登录账号</h2>
+        <div class="field">
+          <label for="base">教务系统地址 (base)</label>
+          <input id="base" type="text" placeholder="例如 https://jwxt.example.edu.cn/jwglxt" />
+          <div id="baseBanner" class="banner hidden">
+            <span>检测到地址未包含 <code>/jwglxt</code>，正方教务系统通常需要带上该路径。</span>
+            <button id="btnAppendJwglxt" type="button" class="btn-sm">自动补全 /jwglxt</button>
+          </div>
+          <div id="baseExampleBanner" class="banner hidden">
+            <span>当前仍是示例网址（<code>jwxt.example.edu.cn</code>），请先修改为你所在学校的正方教务系统实际地址。</span>
+          </div>
+          <div id="urlPreview" class="hint"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="username">学号 / 用户名（选填）</label>
+            <input id="username" type="text" placeholder="不填则打开浏览器后手动输入" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="password">教务密码（选填）</label>
+            <div class="pw-wrap">
+              <input id="password" type="password" placeholder="仅保存在本机 config.json" autocomplete="off" />
+              <button id="btnTogglePw" type="button" class="btn-sm">显示</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>目标课程（至少填一项） <span id="targetCount" class="hint">已配置 0 项</span></h2>
+        <div class="field">
+          <label for="kch">课程号 (kch) — 纯数字精确匹配（可选 @星期-起节-止节，如 100101@2-7-8）</label>
+          <textarea id="kch" placeholder="多个可用逗号或换行分隔，按先后顺序优先，例如: 100101, 100102"></textarea>
+        </div>
+        <div class="field">
+          <label for="kw">课程名 / 教学班关键词 (kw) — 忽略大小写包含匹配（同样支持 @时间过滤）</label>
+          <textarea id="kw" placeholder="多个可用逗号或换行分隔，例如: 摄影鉴赏, Python 程序设计"></textarea>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="jxb">教学班 ID (jxb) — 32 位十六进制（可选）</label>
+            <input id="jxb" type="text" placeholder="留空表示不指定具体教学班" />
+          </div>
+          <div class="field">
+            <label for="njdm_id">年级过滤 (njdm_id) — 可选</label>
+            <input id="njdm_id" type="text" placeholder="例如 2025；跨年级/全校通识课建议留空" />
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label for="priorityMode">抢课优先级顺序（不同页签命中后也会按此全局顺序优先抢）</label>
+          <select id="priorityMode">
+            <option value="kch_first">课程号 (kch) 优先于 关键词 (kw)</option>
+            <option value="kw_first">关键词 (kw) 优先于 课程号 (kch) — 无课程代码想优先抢时选此项</option>
+          </select>
+        </div>
+        <div id="targetChips" class="chips"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>查课、看余量与快捷选课（可选）</span>
+          <span id="pickerHeadlineHint" class="hint">可查实时余量或导入学校 Excel</span>
+        </h2>
+        <div class="tab-bar">
+          <button id="tabBtnLive" type="button" class="tab-btn active">在线实时查余量（不顶号）</button>
+          <button id="tabBtnImport" type="button" class="tab-btn">导入本地课表 (.xlsx / .zip)</button>
+        </div>
+
+        <div id="livePane">
+          <div class="drop-bar" style="border-style:solid;background:#f8fafc;">
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <span style="font-size:13px;font-weight:600;">复用当前抢课会话直接查询教务全校课程与实时剩余名额（不会新登录顶掉抢课）</span>
+              <span id="liveMeta" class="hint">需先有已保存会话 (state.json + templates.json)；点击右侧按钮按需刷新，避免高频刷接口</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="liveIncludeDetails" type="checkbox" checked />查各班精确余量
+              </label>
+              <button id="btnChoosedFetch" type="button" class="btn-sm" title="毫秒级查看当前账号实际选上了哪几门课与任课老师">查看我的已选课程</button>
+              <button id="btnLiveFetch" type="button" class="btn-primary btn-sm">查询实时开课与余量</button>
+            </div>
+          </div>
+
+          <div id="choosedSection" class="hidden" style="margin-top:10px;border:1px solid #bfdbfe;border-radius:8px;background:#f8fafc;padding:10px 12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+              <strong id="choosedHeadline" style="font-size:13px;color:#1e40af;">我的已选课程（核对班级/教师/退选）</strong>
+              <span class="hint">可在此直接查看选上了哪位老师的班、人工锁定保护或退选</span>
+            </div>
+            <div class="cat-table-wrap" style="max-height:220px;">
+              <table class="cat-table">
+                <thead>
+                  <tr>
+                    <th>课程号 / 教学班</th>
+                    <th>课程名 / 学分</th>
+                    <th>任课教师</th>
+                    <th>上课时间 / 地点</th>
+                    <th style="width:136px;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="choosedTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="liveBody" class="cat-controls hidden">
+            <div class="cat-filters" style="grid-template-columns:1.25fr 1fr 0.9fr 0.9fr 0.9fr;">
+              <input id="liveSearch" type="text" placeholder="搜课号 / 课名 / 教师 / 学院 / 校区…" />
+              <select id="liveStatus">
+                <option value="all">全部余量状态</option>
+                <option value="open">仅看有空余（余量 &gt; 0）</option>
+                <option value="has_class">仅看可选/已满（隐藏无可选班）</option>
+                <option value="full">只看已满（0 余量）</option>
+              </select>
+              <select id="liveCategory">
+                <option value="all">全部归属/类型</option>
+                <option value="micro">微专业</option>
+                <option value="online">无固定时间/网课</option>
+              </select>
+              <select id="liveDay">
+                <option value="all">全部上课时间</option>
+                <option value="online">仅无固定时间（网课）</option>
+                <option value="1">星期一</option>
+                <option value="2">星期二</option>
+                <option value="3">星期三</option>
+                <option value="4">星期四</option>
+                <option value="5">星期五</option>
+                <option value="6">星期六</option>
+                <option value="7">星期日</option>
+              </select>
+              <select id="liveSlot">
+                <option value="all">全部节次</option>
+              </select>
+            </div>
+
+            <div class="cat-restrict-bar" style="justify-content:space-between;">
+              <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
+                <label style="font-size:12px;font-weight:600;color:#166534;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input id="liveOnlyOpen" type="checkbox" />只看有空余名额（剩余 &gt; 0）
+                </label>
+                <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input id="liveWithTime" type="checkbox" checked />有课时间自动加 @星期-节次
+                </label>
+              </div>
+              <span id="liveSummaryRight" class="hint"></span>
+            </div>
+
+            <div class="cat-table-wrap">
+              <table class="cat-table">
+                <thead>
+                  <tr>
+                    <th style="width:32px;"><input id="liveSelectAll" type="checkbox" title="全选/取消当前筛选结果" /></th>
+                    <th>课程号 / 实时余量</th>
+                    <th>课程名称 / 学院 · 归属</th>
+                    <th>教师 / 校区</th>
+                    <th>上课时间 / 地点</th>
+                  </tr>
+                </thead>
+                <tbody id="liveTbody"></tbody>
+              </table>
+            </div>
+
+            <div class="cat-actions">
+              <span id="liveSelectionInfo" class="hint">显示 0 / 0 条 · 已勾选 0 条</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btnLiveUncheck" type="button" class="btn-sm">取消勾选</button>
+                <button id="btnLiveReplace" type="button" class="btn-sm">覆盖目标课程号</button>
+                <button id="btnLiveAppend" type="button" class="btn-primary btn-sm">追加勾选到目标课程号</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="importPane" class="hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span id="catSummary" class="hint">尚未导入课表</span>
+          </div>
+          <div id="catDropZone" class="drop-bar">
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <span style="font-size:13px;font-weight:600;">支持直接上传教务处下发的 <code>.xlsx</code> 课表或 <code>.zip</code> 附件包（支持多选/拖拽）</span>
+              <span id="catFilesInfo" class="hint">导入后可按星期、节次、网课、微专业搜索勾选，自动生成课程号与 <code>@星期-节次</code></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="catAppendImport" type="checkbox" />追加合并
+              </label>
+              <input id="catFileInput" type="file" accept=".xlsx,.zip" multiple class="hidden" />
+              <button id="btnCatImport" type="button" class="btn-primary btn-sm">选择 .xlsx / .zip</button>
+              <button id="btnCatClear" type="button" class="btn-sm hidden">清空课表</button>
+            </div>
+          </div>
+
+          <div id="catBody" class="cat-controls hidden">
+            <div class="cat-filters">
+              <input id="catSearch" type="text" placeholder="搜课号 / 课名 / 教师 / 学院 / 归属…" />
+              <select id="catDay">
+                <option value="all">全部上课时间</option>
+                <option value="online">仅看无固定时间（网课）</option>
+                <option value="1">星期一</option>
+                <option value="2">星期二</option>
+                <option value="3">星期三</option>
+                <option value="4">星期四</option>
+                <option value="5">星期五</option>
+                <option value="6">星期六</option>
+                <option value="7">星期日</option>
+              </select>
+              <select id="catSlot">
+                <option value="all">全部节次</option>
+              </select>
+              <select id="catType">
+                <option value="all">全部类型</option>
+                <option value="gen">普通通识选修</option>
+                <option value="micro">微专业</option>
+                <option value="online">学院在线/网络课</option>
+              </select>
+            </div>
+
+            <div class="cat-restrict-bar">
+              <input id="catExclude" type="text" placeholder="标红/过滤限制专业关键词（逗号分隔，例如: 计算机,数科,网工,自动化）" />
+              <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;">
+                <input id="catHideRestricted" type="checkbox" />隐藏匹配限制的课
+              </label>
+              <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;">
+                <input id="catWithTime" type="checkbox" checked />有课时间自动加 @星期-节次
+              </label>
+            </div>
+
+            <div class="cat-table-wrap">
+              <table class="cat-table">
+                <thead>
+                  <tr>
+                    <th style="width:32px;"><input id="catSelectAll" type="checkbox" title="全选/取消当前筛选结果" /></th>
+                    <th>课程号</th>
+                    <th>课程名称 / 属性</th>
+                    <th>教师 / 人数</th>
+                    <th>上课时间 / 地点</th>
+                    <th>面向对象 / 限制对象</th>
+                  </tr>
+                </thead>
+                <tbody id="catTbody"></tbody>
+              </table>
+            </div>
+
+            <div class="cat-actions">
+              <span id="catSelectionInfo" class="hint">显示 0 / 0 条 · 已勾选 0 条</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btnCatUncheck" type="button" class="btn-sm">取消勾选</button>
+                <button id="btnCatReplace" type="button" class="btn-sm">覆盖目标课程号</button>
+                <button id="btnCatAppend" type="button" class="btn-primary btn-sm">追加勾选到目标课程号</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>选课类别 (kklxdm)</h2>
+        <div class="kklx-grid" id="kklxChecks">
+          <label class="check-card"><input type="checkbox" value="10" />10 通识选修课</label>
+          <label class="check-card"><input type="checkbox" value="04" />04 辅修 / 微专业课程</label>
+          <label class="check-card"><input type="checkbox" value="01" />01 主修课程</label>
+          <label class="check-card"><input type="checkbox" value="05" />05 体育分项</label>
+          <label class="check-card"><input type="checkbox" value="06" />06 板块课</label>
+          <label class="check-card"><input type="checkbox" value="07" />07 英语分项</label>
+          <label class="check-card"><input type="checkbox" value="08" />08 重修课程</label>
+        </div>
+        <div class="field">
+          <label for="kklxCustom">其他类别代码（可选，逗号分隔）</label>
+          <input id="kklxCustom" type="text" placeholder="例如 02, 09（若学校类别页签不在上方列表中）" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>运行模式与超时控制</h2>
+        <div class="mode-grid">
+          <label class="mode-card dry">
+            <input type="radio" name="runMode" value="dry" />
+            <span class="mode-title">干跑试探（推荐首次使用）</span>
+            <div class="mode-desc">只查询和匹配目标课程，不实际提交选课</div>
+          </label>
+          <label class="mode-card live">
+            <input type="radio" name="runMode" value="live" />
+            <span class="mode-title">实跑自动抢课</span>
+            <div class="mode-desc">命中目标按填写顺序优先提交，支持上限自动停</div>
+          </label>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="maxSelect">最多选几门自动停（0=不限，支持多填备选顺延）</label>
+            <input id="maxSelect" type="number" step="1" min="0" />
+            <div class="hint">按配置里优先顺序抢，凑够门数即停</div>
+          </div>
+          <div class="field" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px;">
+              <input id="autoDropConflict" type="checkbox" />时间冲突时自动退选已选通识选修（慎选，默认关闭）
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:8px;">
+              <input id="autoReplaceQuota" type="checkbox" />达到门次上限时，高优课确认有空余才自动退低顺位通识课换选（默认关闭）
+            </label>
+          </div>
+          <div class="field">
+            <label for="intervalSec">抢课轮询间隔（秒）</label>
+            <input id="intervalSec" type="number" step="0.5" min="1" />
+            <div id="intervalWarn" class="hint">建议 2.5 秒以上，低于 1.5 秒容易被限流</div>
+          </div>
+          <div class="field">
+            <label for="waitOpenIntervalSec">未开选时自动刷新间隔（秒）</label>
+            <input id="waitOpenIntervalSec" type="number" step="1" min="3" />
+          </div>
+          <div class="field">
+            <label for="waitOpenTimeoutMin">开选前最长蹲守（分钟，0=无限）</label>
+            <input id="waitOpenTimeoutMin" type="number" step="5" min="0" />
+          </div>
+          <div class="field">
+            <label for="requestTimeoutSec">单次接口超时（秒，防官网卡死）</label>
+            <input id="requestTimeoutSec" type="number" step="1" min="2" />
+          </div>
+          <div class="field">
+            <label for="loginTimeoutMin">等待登录超时（分钟）</label>
+            <input id="loginTimeoutMin" type="number" step="1" min="1" />
+          </div>
+          <div class="field" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px;">
+              <input id="headless" type="checkbox" />无头模式登录（服务器部署时勾选）
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>通知与高级设置</h2>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="field">
+            <label for="webhook">Webhook 推送地址（选填）</label>
+            <input id="webhook" type="text" placeholder="ServerChan / PushPlus 推送 URL" />
+          </div>
+          <div class="field" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px;">
+              <input id="beep" type="checkbox" />成功或开选时控制台响铃提示
+            </label>
+          </div>
+        </div>
+        <details>
+          <summary>高级路径配置（一般学校无需修改）</summary>
+          <div class="grid-2">
+            <div class="field">
+              <label for="indexPath">选课入口路径 (indexPath)</label>
+              <input id="indexPath" type="text" />
+            </div>
+            <div class="field">
+              <label for="gnmkdm">功能模块号 (gnmkdm)</label>
+              <input id="gnmkdm" type="text" />
+            </div>
+            <div class="field">
+              <label for="logFile">日志文件</label>
+              <input id="logFile" type="text" />
+            </div>
+            <div class="field">
+              <label for="stateFile">会话文件</label>
+              <input id="stateFile" type="text" />
+            </div>
+            <div class="field">
+              <label for="templatesFile">模板文件</label>
+              <input id="templatesFile" type="text" />
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/shared.js"></script>
+  <script>
+    (function () {
+      var U = window.GrabUI;
+      var $ = U.$;
+      var PRESET_KKLX = ['10', '04', '01', '05', '06', '07', '08'];
+      var CAT_STORAGE_KEY = 'zfsoft_imported_catalog_v1';
+      var lastLockedSig = '';
+
+      var liveState = {
+        items: [],
+        choosed: [],
+        choosedLoaded: false,
+        lockedCourses: [],
+        fetchedAt: '',
+        openCount: 0,
+        fullCount: 0,
+        unavailableCount: 0,
+        checkedIds: {}
+      };
+      var catalogState = {
+        items: [],
+        parsedFiles: [],
+        skippedFiles: [],
+        checkedIds: {}
+      };
+
+      function updateUrlPreview() {
+        var base = $('base').value.trim().replace(/\/+$/, '');
+        var idx = $('indexPath').value.trim() || '/xsxk/zzxkyzb_cxZzxkYzbIndex.html';
+        var gn = $('gnmkdm').value.trim() || 'N253512';
+        $('urlPreview').textContent = base ? ('选课页完整地址: ' + base + idx + '?gnmkdm=' + gn) : '';
+        var needHint = /^https?:\/\/[^/]+$/i.test(base);
+        $('baseBanner').classList.toggle('hidden', !needHint);
+        var isEx = /(?:^|\/\/)(?:[^/]*\.)?example\.edu\.cn(?:[:/]|$)/i.test(base);
+        $('baseExampleBanner').classList.toggle('hidden', !isEx);
+      }
+
+      function updateTargetPreview() {
+        var kchs = U.splitList($('kch').value);
+        var kws = U.splitList($('kw').value);
+        var jxbs = U.splitList($('jxb').value);
+        var mode = $('priorityMode').value === 'kw_first' ? 'kw_first' : 'kch_first';
+        var total = kchs.length + kws.length + jxbs.length;
+        $('targetCount').textContent = '已配置 ' + total + ' 项（' + (mode === 'kw_first' ? '关键词优先' : '课程号优先') + '）';
+
+        var box = $('targetChips');
+        box.innerHTML = '';
+        var ordered = mode === 'kw_first'
+          ? kws.map(function (v) { return { kind: 'kw', text: '关键词: ' + v }; })
+              .concat(kchs.map(function (v) { return { kind: '', text: '课程号: ' + v }; }))
+              .concat(jxbs.map(function (v) { return { kind: 'jxb', text: '班: ' + v.slice(0, 8) + '…' }; }))
+          : kchs.map(function (v) { return { kind: '', text: '课程号: ' + v }; })
+              .concat(jxbs.map(function (v) { return { kind: 'jxb', text: '班: ' + v.slice(0, 8) + '…' }; }))
+              .concat(kws.map(function (v) { return { kind: 'kw', text: '关键词: ' + v }; }));
+        ordered.forEach(function (item, idx) {
+          var s = document.createElement('span');
+          s.className = 'chip' + (item.kind ? ' ' + item.kind : '');
+          s.textContent = '#' + (idx + 1) + ' ' + item.text;
+          box.appendChild(s);
+        });
+      }
+
+      function readForm() {
+        var kklxs = [];
+        document.querySelectorAll('#kklxChecks input[type="checkbox"]').forEach(function (cb) {
+          if (cb.checked) kklxs.push(cb.value);
+        });
+        U.splitList($('kklxCustom').value).forEach(function (c) {
+          if (kklxs.indexOf(c) === -1) kklxs.push(c);
+        });
+        var modeEl = document.querySelector('input[name="runMode"]:checked');
+        var dryRun = !modeEl || modeEl.value === 'dry';
+        return {
+          base: $('base').value.trim(),
+          indexPath: $('indexPath').value.trim(),
+          gnmkdm: $('gnmkdm').value.trim(),
+          targets: {
+            kch: $('kch').value.trim(),
+            jxb: $('jxb').value.trim(),
+            kw: $('kw').value.trim(),
+            njdm_id: $('njdm_id').value.trim(),
+            priorityMode: $('priorityMode').value === 'kw_first' ? 'kw_first' : 'kch_first'
+          },
+          intervalSec: Number($('intervalSec').value),
+          maxSelect: Number($('maxSelect').value),
+          autoDropConflict: $('autoDropConflict').checked,
+          autoReplaceQuota: $('autoReplaceQuota').checked,
+          waitOpenIntervalSec: Number($('waitOpenIntervalSec').value),
+          waitOpenTimeoutMin: Number($('waitOpenTimeoutMin').value),
+          requestTimeoutSec: Number($('requestTimeoutSec').value),
+          loginTimeoutMin: Number($('loginTimeoutMin').value),
+          kklxdm: kklxs.length ? kklxs : ['10'],
+          dryRun: dryRun,
+          headless: $('headless').checked,
+          login: {
+            username: $('username').value.trim(),
+            password: $('password').value
+          },
+          logFile: $('logFile').value.trim(),
+          stateFile: $('stateFile').value.trim(),
+          templatesFile: $('templatesFile').value.trim(),
+          notify: {
+            webhook: $('webhook').value.trim(),
+            beep: $('beep').checked
+          }
+        };
+      }
+
+      function fillForm(cfg) {
+        $('base').value = cfg.base || '';
+        $('indexPath').value = cfg.indexPath || '/xsxk/zzxkyzb_cxZzxkYzbIndex.html';
+        $('gnmkdm').value = cfg.gnmkdm || 'N253512';
+        $('username').value = (cfg.login && cfg.login.username) || '';
+        $('password').value = (cfg.login && cfg.login.password) || '';
+        $('kch').value = (cfg.targets && cfg.targets.kch) || '';
+        $('jxb').value = (cfg.targets && cfg.targets.jxb) || '';
+        $('kw').value = (cfg.targets && cfg.targets.kw) || '';
+        $('njdm_id').value = (cfg.targets && cfg.targets.njdm_id) || '';
+        $('priorityMode').value = (cfg.targets && cfg.targets.priorityMode === 'kw_first') ? 'kw_first' : 'kch_first';
+
+        var kklxs = U.splitList(cfg.kklxdm || '10');
+        document.querySelectorAll('#kklxChecks input[type="checkbox"]').forEach(function (cb) {
+          cb.checked = kklxs.indexOf(cb.value) > -1;
+        });
+        var custom = kklxs.filter(function (c) { return PRESET_KKLX.indexOf(c) === -1; });
+        $('kklxCustom').value = custom.join(', ');
+
+        var modeVal = cfg.dryRun ? 'dry' : 'live';
+        var radio = document.querySelector('input[name="runMode"][value="' + modeVal + '"]');
+        if (radio) radio.checked = true;
+
+        $('intervalSec').value = cfg.intervalSec != null ? cfg.intervalSec : 2.5;
+        $('maxSelect').value = cfg.maxSelect != null ? cfg.maxSelect : 0;
+        $('autoDropConflict').checked = !!cfg.autoDropConflict;
+        $('autoReplaceQuota').checked = !!cfg.autoReplaceQuota;
+        $('waitOpenIntervalSec').value = cfg.waitOpenIntervalSec != null ? cfg.waitOpenIntervalSec : 5;
+        $('waitOpenTimeoutMin').value = cfg.waitOpenTimeoutMin != null ? cfg.waitOpenTimeoutMin : 120;
+        $('requestTimeoutSec').value = cfg.requestTimeoutSec != null ? cfg.requestTimeoutSec : 10;
+        $('loginTimeoutMin').value = cfg.loginTimeoutMin != null ? cfg.loginTimeoutMin : 5;
+        $('headless').checked = !!cfg.headless;
+        $('webhook').value = (cfg.notify && cfg.notify.webhook) || '';
+        $('beep').checked = cfg.notify ? !!cfg.notify.beep : true;
+        $('logFile').value = cfg.logFile || 'grab.log';
+        $('stateFile').value = cfg.stateFile || 'state.json';
+        $('templatesFile').value = cfg.templatesFile || 'templates.json';
+
+        updateUrlPreview();
+        updateTargetPreview();
+        renderCatalogRows();
+        renderLiveRows();
+      }
+
+      function getConfiguredKchSet() {
+        var set = {};
+        U.splitList($('kch').value).forEach(function (entry) {
+          var code = String(entry || '').split('@')[0].trim();
+          if (code) set[code] = true;
+        });
+        return set;
+      }
+
+      // -------------------- 课表 Excel / ZIP 导入 --------------------
+      function saveCatalogCache() {
+        try {
+          localStorage.setItem(CAT_STORAGE_KEY, JSON.stringify({
+            items: catalogState.items,
+            parsedFiles: catalogState.parsedFiles,
+            skippedFiles: catalogState.skippedFiles
+          }));
+        } catch (e) {}
+      }
+
+      function loadCatalogCache() {
+        try {
+          var raw = localStorage.getItem(CAT_STORAGE_KEY);
+          if (!raw) return;
+          var obj = JSON.parse(raw);
+          if (obj && Array.isArray(obj.items) && obj.items.length) {
+            catalogState.items = obj.items;
+            catalogState.parsedFiles = obj.parsedFiles || [];
+            catalogState.skippedFiles = obj.skippedFiles || [];
+            refreshCatalogMeta();
+            renderCatalogRows();
+          }
+        } catch (e) {}
+      }
+
+      function refreshSlotOptions() {
+        var sel = $('catSlot');
+        var prev = sel.value || 'all';
+        var slotSet = {};
+        var slots = [];
+        catalogState.items.forEach(function (it) {
+          (it.slots || []).forEach(function (s) {
+            if (!slotSet[s]) { slotSet[s] = true; slots.push(s); }
+          });
+        });
+        slots.sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
+        sel.innerHTML = '';
+        var def = document.createElement('option');
+        def.value = 'all';
+        def.textContent = '全部节次';
+        sel.appendChild(def);
+        slots.forEach(function (s) {
+          var opt = document.createElement('option');
+          opt.value = s;
+          opt.textContent = s;
+          sel.appendChild(opt);
+        });
+        sel.value = slotSet[prev] ? prev : 'all';
+      }
+
+      function refreshCatalogMeta() {
+        var has = catalogState.items.length > 0;
+        $('catBody').classList.toggle('hidden', !has);
+        $('btnCatClear').classList.toggle('hidden', !has);
+        if (!has) {
+          $('catSummary').textContent = '尚未导入课表';
+          $('catFilesInfo').textContent = '导入后可按星期、节次、网课、微专业搜索勾选，自动生成课程号与 @星期-节次';
+          return;
+        }
+        $('catSummary').textContent = '已导入 ' + catalogState.items.length + ' 条开课记录';
+        var msg = '来源: ' + (catalogState.parsedFiles.join('、') || '已解析表格');
+        if (catalogState.skippedFiles && catalogState.skippedFiles.length) {
+          msg += '（已跳过非选课表: ' + catalogState.skippedFiles.join('、') + '）';
+        }
+        $('catFilesInfo').textContent = msg;
+        refreshSlotOptions();
+      }
+
+      function matchesRestrictTerms(item, terms) {
+        if (!terms.length || !item.restrictTarget) return false;
+        var low = item.restrictTarget.toLowerCase();
+        return terms.some(function (t) { return low.indexOf(t.toLowerCase()) > -1; });
+      }
+
+      function getFilteredCatalog() {
+        var q = $('catSearch').value.trim().toLowerCase();
+        var dayVal = $('catDay').value;
+        var slotVal = $('catSlot').value;
+        var typeVal = $('catType').value;
+        var excludeTerms = U.splitList($('catExclude').value);
+        var hideRest = $('catHideRestricted').checked;
+
+        return catalogState.items.map(function (it, idx) {
+          return { idx: idx, item: it, hitRest: matchesRestrictTerms(it, excludeTerms) };
+        }).filter(function (row) {
+          var it = row.item;
+          if (hideRest && row.hitRest) return false;
+          if (dayVal === 'online') {
+            if (!it.isOnline && (it.days && it.days.length)) return false;
+          } else if (dayVal !== 'all') {
+            var dNum = Number(dayVal);
+            if (!it.days || it.days.indexOf(dNum) === -1) return false;
+          }
+          if (slotVal !== 'all') {
+            if (!it.slots || it.slots.indexOf(slotVal) === -1) return false;
+          }
+          if (typeVal === 'micro' && !it.isMicroMajor) return false;
+          if (typeVal === 'gen' && it.isMicroMajor) return false;
+          if (typeVal === 'online' && !it.isOnline) return false;
+          if (q) {
+            var hay = [it.kch, it.kcmc, it.teacher, it.college, it.category, it.location, it.timeText, it.allowTarget, it.restrictTarget, it.remark].join(' ').toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+      }
+
+      function updateCatalogSelectionSummary(filtered) {
+        var checkedCount = Object.keys(catalogState.checkedIds).filter(function (k) { return catalogState.checkedIds[k]; }).length;
+        $('catSelectionInfo').textContent = '显示 ' + filtered.length + ' / ' + catalogState.items.length + ' 条 · 已勾选 ' + checkedCount + ' 条';
+        $('catSelectAll').checked = filtered.length > 0 && filtered.every(function (r) { return !!catalogState.checkedIds[r.idx]; });
+      }
+
+      function renderCatalogRows() {
+        var tbody = $('catTbody');
+        if (!catalogState.items.length) {
+          tbody.innerHTML = '';
+          return;
+        }
+        var filtered = getFilteredCatalog();
+        var configuredSet = getConfiguredKchSet();
+        tbody.innerHTML = '';
+
+        filtered.forEach(function (entry) {
+          var it = entry.item;
+          var idx = entry.idx;
+          var isChecked = !!catalogState.checkedIds[idx];
+          var tr = document.createElement('tr');
+          if (isChecked) tr.classList.add('is-checked');
+          if (entry.hitRest) tr.classList.add('is-restricted');
+
+          var tdCb = document.createElement('td');
+          var cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = isChecked;
+          cb.addEventListener('change', function () {
+            catalogState.checkedIds[idx] = cb.checked;
+            tr.classList.toggle('is-checked', cb.checked);
+            updateCatalogSelectionSummary(filtered);
+          });
+          tdCb.appendChild(cb);
+          tr.appendChild(tdCb);
+
+          var tdCode = document.createElement('td');
+          var codeDiv = document.createElement('div');
+          codeDiv.style.fontWeight = '700';
+          codeDiv.textContent = it.kch;
+          tdCode.appendChild(codeDiv);
+          if (configuredSet[it.kch]) tdCode.appendChild(U.mkTag('已在目标', 'tag-green'));
+          if (it.isMicroMajor) tdCode.appendChild(U.mkTag('微专业', 'tag-purple'));
+          if (it.isOnline) tdCode.appendChild(U.mkTag('网课', 'tag-teal'));
+          tr.appendChild(tdCode);
+
+          var tdName = document.createElement('td');
+          var nameDiv = document.createElement('div');
+          nameDiv.style.fontWeight = '600';
+          nameDiv.textContent = it.kcmc;
+          tdName.appendChild(nameDiv);
+          var metaSub = [it.college, it.credit ? (it.credit + '学分') : '', it.category].filter(Boolean).join(' · ');
+          if (metaSub) {
+            var subDiv = document.createElement('div');
+            subDiv.className = 'hint';
+            subDiv.textContent = metaSub;
+            tdName.appendChild(subDiv);
+          }
+          tr.appendChild(tdName);
+
+          var tdTeacher = document.createElement('td');
+          tdTeacher.textContent = (it.teacher || '—') + (it.capacity ? (' (' + it.capacity + '人)') : '');
+          tr.appendChild(tdTeacher);
+
+          var tdTime = document.createElement('td');
+          if (it.timeText) {
+            var tDiv = document.createElement('div');
+            tDiv.textContent = it.timeText;
+            tdTime.appendChild(tDiv);
+            if (it.location) {
+              var lDiv = document.createElement('div');
+              lDiv.className = 'hint';
+              lDiv.textContent = it.location;
+              tdTime.appendChild(lDiv);
+            }
+          } else {
+            tdTime.appendChild(U.mkTag('无固定上课时间（在线学习）', 'tag-mute'));
+          }
+          tr.appendChild(tdTime);
+
+          var tdRule = document.createElement('td');
+          if (it.allowTarget) tdRule.appendChild(U.mkTag('面向: ' + it.allowTarget, 'tag-blue', it.allowTarget));
+          if (it.remark) tdRule.appendChild(U.mkTag('备注: ' + it.remark, 'tag-mute', it.remark));
+          if (it.restrictTarget) {
+            var shortRest = it.restrictTarget.length > 36 ? (it.restrictTarget.slice(0, 36) + '…') : it.restrictTarget;
+            tdRule.appendChild(U.mkTag('限制: ' + shortRest, 'tag-warn', it.restrictTarget));
+          }
+          if (!it.allowTarget && !it.remark && !it.restrictTarget) {
+            tdRule.textContent = '全校可选';
+            tdRule.className = 'hint';
+          }
+          tr.appendChild(tdRule);
+          tbody.appendChild(tr);
+        });
+
+        updateCatalogSelectionSummary(filtered);
+      }
+
+      function readFileAsBase64(file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () {
+            var res = String(reader.result || '');
+            var comma = res.indexOf(',');
+            resolve(comma > -1 ? res.slice(comma + 1) : res);
+          };
+          reader.onerror = function () { reject(new Error('读取文件失败: ' + file.name)); };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function handleCatalogFiles(fileList) {
+        var files = Array.prototype.slice.call(fileList || []);
+        if (!files.length) return;
+        try {
+          U.toast('正在解析课表文件…', '');
+          var payloadFiles = [];
+          for (var i = 0; i < files.length; i++) {
+            payloadFiles.push({ filename: files[i].name, dataBase64: await readFileAsBase64(files[i]) });
+          }
+          var res = await U.api('/api/import-courses', 'POST', { files: payloadFiles });
+          var append = $('catAppendImport').checked && catalogState.items.length > 0;
+          if (append) {
+            var seen = {};
+            catalogState.items.forEach(function (x) { seen[x.kch + '|' + x.teacher + '|' + x.timeText] = true; });
+            res.items.forEach(function (x) {
+              var key = x.kch + '|' + x.teacher + '|' + x.timeText;
+              if (!seen[key]) { seen[key] = true; catalogState.items.push(x); }
+            });
+            res.parsedFiles.forEach(function (f) {
+              if (catalogState.parsedFiles.indexOf(f) === -1) catalogState.parsedFiles.push(f);
+            });
+          } else {
+            catalogState.items = res.items;
+            catalogState.parsedFiles = res.parsedFiles || [];
+            catalogState.skippedFiles = res.skippedFiles || [];
+            catalogState.checkedIds = {};
+          }
+          saveCatalogCache();
+          refreshCatalogMeta();
+          renderCatalogRows();
+          U.toast('成功导入 ' + res.count + ' 条开课记录', 'ok');
+        } catch (e) {
+          U.toast(e.message, 'err');
+        } finally {
+          $('catFileInput').value = '';
+        }
+      }
+
+      function applyCheckedCatalog(replaceMode) {
+        var selected = [];
+        Object.keys(catalogState.checkedIds).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (k) {
+          if (catalogState.checkedIds[k] && catalogState.items[k]) selected.push(catalogState.items[k]);
+        });
+        if (!selected.length) {
+          U.toast('请先在课表里勾选至少一门课程', 'err');
+          return;
+        }
+        var withTime = $('catWithTime').checked;
+        var tokens = [];
+        var hasMicro = false;
+        var hasGen = false;
+        selected.forEach(function (it) {
+          if (it.isMicroMajor) hasMicro = true; else hasGen = true;
+          var tok = it.kch;
+          if (withTime && it.timeSpecs && it.timeSpecs.length) tok += '@' + it.timeSpecs[0];
+          if (tokens.indexOf(tok) === -1) tokens.push(tok);
+        });
+        var nextList = replaceMode ? [] : U.splitList($('kch').value);
+        tokens.forEach(function (t) {
+          if (nextList.indexOf(t) === -1) nextList.push(t);
+        });
+        $('kch').value = nextList.join(', ');
+        if (hasGen || hasMicro) {
+          var cb10 = document.querySelector('#kklxChecks input[value="10"]');
+          if (cb10) cb10.checked = true;
+        }
+        if (hasMicro) {
+          var cb04 = document.querySelector('#kklxChecks input[value="04"]');
+          if (cb04) cb04.checked = true;
+        }
+        updateTargetPreview();
+        renderCatalogRows();
+        U.toast((replaceMode ? '已替换为 ' : '已追加 ') + tokens.length + ' 项到目标课程号（记得点“保存配置”）', 'ok');
+      }
+
+      // -------------------- 在线实时查余量 --------------------
+      function switchPickerTab(tab) {
+        var isLive = tab === 'live';
+        $('tabBtnLive').classList.toggle('active', isLive);
+        $('tabBtnImport').classList.toggle('active', !isLive);
+        $('livePane').classList.toggle('hidden', !isLive);
+        $('importPane').classList.toggle('hidden', isLive);
+      }
+
+      function refreshLiveFilterOptions() {
+        var catSel = $('liveCategory');
+        var prevCat = catSel.value || 'all';
+        var catSet = {};
+        var cats = [];
+        var slotSet = {};
+        var slots = [];
+        liveState.items.forEach(function (it) {
+          if (it.category && !catSet[it.category]) { catSet[it.category] = true; cats.push(it.category); }
+          (it.slots || []).forEach(function (s) { if (!slotSet[s]) { slotSet[s] = true; slots.push(s); } });
+        });
+        catSel.innerHTML = '';
+        [['all', '全部归属/类型'], ['micro', '微专业'], ['online', '无固定时间/网课']].forEach(function (pair) {
+          var o = document.createElement('option');
+          o.value = pair[0];
+          o.textContent = pair[1];
+          catSel.appendChild(o);
+        });
+        cats.sort().forEach(function (c) {
+          var o = document.createElement('option');
+          o.value = 'cat:' + c;
+          o.textContent = c;
+          catSel.appendChild(o);
+        });
+        catSel.value = (prevCat === 'all' || prevCat === 'micro' || prevCat === 'online' || (prevCat.indexOf('cat:') === 0 && catSet[prevCat.slice(4)])) ? prevCat : 'all';
+
+        var slotSel = $('liveSlot');
+        var prevSlot = slotSel.value || 'all';
+        slotSel.innerHTML = '';
+        var defS = document.createElement('option');
+        defS.value = 'all';
+        defS.textContent = '全部节次';
+        slotSel.appendChild(defS);
+        slots.sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); }).forEach(function (s) {
+          var o = document.createElement('option');
+          o.value = s;
+          o.textContent = s;
+          slotSel.appendChild(o);
+        });
+        slotSel.value = slotSet[prevSlot] ? prevSlot : 'all';
+      }
+
+      function refreshLiveMeta() {
+        var has = liveState.items.length > 0;
+        $('liveBody').classList.toggle('hidden', !has);
+        U.renderChoosedTable({ stateObj: liveState, onChanged: refreshLiveViews });
+        if (!has) return;
+        var timeStr = U.fmtClock(liveState.fetchedAt);
+        $('liveMeta').textContent = (timeStr ? ('更新于 ' + timeStr + ' | ') : '')
+          + '共 ' + liveState.items.length + ' 个班 · 有空余 ' + liveState.openCount + ' · 已满 ' + liveState.fullCount + ' · 无可选班 ' + liveState.unavailableCount;
+        $('liveSummaryRight').textContent = '按余量与课程状态展示';
+        refreshLiveFilterOptions();
+      }
+
+      function getFilteredLive() {
+        var q = $('liveSearch').value.trim().toLowerCase();
+        var stVal = $('liveStatus').value;
+        var onlyOpen = $('liveOnlyOpen').checked;
+        var catVal = $('liveCategory').value;
+        var dayVal = $('liveDay').value;
+        var slotVal = $('liveSlot').value;
+
+        return liveState.items.map(function (it, idx) {
+          return { idx: idx, item: it };
+        }).filter(function (row) {
+          var it = row.item;
+          if (onlyOpen || stVal === 'open') { if (it.status !== 'open') return false; }
+          else if (stVal === 'has_class') { if (it.status === 'unavailable') return false; }
+          else if (stVal === 'full') { if (it.status !== 'full') return false; }
+          if (catVal === 'micro') { if (!it.isMicroMajor) return false; }
+          else if (catVal === 'online') { if (!it.isOnline) return false; }
+          else if (catVal.indexOf('cat:') === 0) { if (it.category !== catVal.slice(4)) return false; }
+          if (dayVal === 'online') { if (!it.isOnline && it.days && it.days.length) return false; }
+          else if (dayVal !== 'all') {
+            var dNum = Number(dayVal);
+            if (!it.days || it.days.indexOf(dNum) === -1) return false;
+          }
+          if (slotVal !== 'all') { if (!it.slots || it.slots.indexOf(slotVal) === -1) return false; }
+          if (q) {
+            var hay = [it.kch, it.kcmc, it.jxbmc, it.teacher, it.rawJsxx, it.college, it.category, it.campus, it.timeText, it.location].join(' ').toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+      }
+
+      function updateLiveSelectionSummary(filtered) {
+        var checkedCount = Object.keys(liveState.checkedIds).filter(function (k) { return liveState.checkedIds[k]; }).length;
+        $('liveSelectionInfo').textContent = '显示 ' + filtered.length + ' / ' + liveState.items.length + ' 条 · 已勾选 ' + checkedCount + ' 条';
+        $('liveSelectAll').checked = filtered.length > 0 && filtered.every(function (r) { return !!liveState.checkedIds[r.idx]; });
+      }
+
+      function refreshLiveViews() {
+        U.renderChoosedTable({ stateObj: liveState, onChanged: refreshLiveViews });
+        renderLiveRows();
+      }
+
+      function renderLiveRows() {
+        var tbody = $('liveTbody');
+        if (!liveState.items.length) {
+          tbody.innerHTML = '';
+          return;
+        }
+        var filtered = getFilteredLive();
+        var configuredSet = getConfiguredKchSet();
+        tbody.innerHTML = '';
+
+        filtered.forEach(function (entry) {
+          var it = entry.item;
+          var idx = entry.idx;
+          var isChecked = !!liveState.checkedIds[idx];
+          var tr = document.createElement('tr');
+          if (isChecked) tr.classList.add('is-checked');
+
+          var tdCb = document.createElement('td');
+          var cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = isChecked;
+          cb.addEventListener('change', function () {
+            liveState.checkedIds[idx] = cb.checked;
+            tr.classList.toggle('is-checked', cb.checked);
+            updateLiveSelectionSummary(filtered);
+          });
+          tdCb.appendChild(cb);
+          tr.appendChild(tdCb);
+
+          var tdCode = document.createElement('td');
+          var codeDiv = document.createElement('div');
+          codeDiv.style.fontWeight = '700';
+          codeDiv.textContent = it.kch;
+          tdCode.appendChild(codeDiv);
+          if (it.jxbmc) {
+            var jxbDiv = document.createElement('div');
+            jxbDiv.className = 'hint';
+            jxbDiv.textContent = it.jxbmc;
+            tdCode.appendChild(jxbDiv);
+          }
+          if (it.status === 'open') tdCode.appendChild(U.mkTag('余 ' + it.remaining + ' 席 (' + it.enrolled + '/' + it.capacity + ')', 'tag-open'));
+          else if (it.status === 'full') tdCode.appendChild(U.mkTag('已满 (' + it.enrolled + '/' + it.capacity + ')', 'tag-full'));
+          else if (it.status === 'unavailable') tdCode.appendChild(U.mkTag(it.detailNote || '无可选班', 'tag-mute'));
+          else tdCode.appendChild(U.mkTag('未查余量', 'tag-mute'));
+
+          var locked = U.isCourseLocked(liveState.lockedCourses, it);
+          if (locked) tdCode.appendChild(U.mkTag('🔒 已人工锁定', 'tag-lock'));
+          if (it.selectState === 'exact') tdCode.appendChild(U.mkTag('已选此班', 'tag-blue'));
+          else if (it.selectState === 'other_class') tdCode.appendChild(U.mkTag('同课已选他班', 'tag-mute'));
+          else if (it.alreadySelected) tdCode.appendChild(U.mkTag('已选', 'tag-blue'));
+          if (configuredSet[it.kch]) tdCode.appendChild(U.mkTag('已在目标', 'tag-green'));
+          if (it.isMicroMajor) tdCode.appendChild(U.mkTag('微专业', 'tag-purple'));
+          if (it.isOnline) tdCode.appendChild(U.mkTag('网课', 'tag-teal'));
+
+          if (!locked && it.status === 'open' && it.selectState !== 'exact' && it.selectState !== 'course' && it.selectState !== 'other_class') {
+            var btnPick = document.createElement('button');
+            btnPick.type = 'button';
+            btnPick.className = 'btn-success btn-sm';
+            btnPick.style.marginTop = '4px';
+            btnPick.textContent = '人工选并锁';
+            btnPick.addEventListener('click', function () { U.manualSelectCourse(liveState, it, btnPick, function () { refreshLiveViews(); pollStatus(); }); });
+            tdCode.appendChild(document.createElement('br'));
+            tdCode.appendChild(btnPick);
+          } else if (locked) {
+            var btnUnlock = document.createElement('button');
+            btnUnlock.type = 'button';
+            btnUnlock.className = 'btn-sm';
+            btnUnlock.style.marginTop = '4px';
+            btnUnlock.textContent = '🔓 解锁';
+            btnUnlock.addEventListener('click', function () { U.toggleCourseLock(liveState, it, false, btnUnlock, function () { refreshLiveViews(); pollStatus(); }); });
+            tdCode.appendChild(document.createElement('br'));
+            tdCode.appendChild(btnUnlock);
+          }
+          tr.appendChild(tdCode);
+
+          var tdName = document.createElement('td');
+          var nameDiv = document.createElement('div');
+          nameDiv.style.fontWeight = '600';
+          nameDiv.textContent = it.kcmc;
+          tdName.appendChild(nameDiv);
+          var sub = [it.college, it.credit ? (it.credit + '学分') : '', it.category, '类别' + it.kklxdm].filter(Boolean).join(' · ');
+          if (sub) {
+            var subDiv = document.createElement('div');
+            subDiv.className = 'hint';
+            subDiv.textContent = sub;
+            tdName.appendChild(subDiv);
+          }
+          tr.appendChild(tdName);
+
+          var tdTeacher = document.createElement('td');
+          tdTeacher.textContent = it.teacher || '—';
+          if (it.campus) {
+            var cDiv = document.createElement('div');
+            cDiv.className = 'hint';
+            cDiv.textContent = it.campus;
+            tdTeacher.appendChild(cDiv);
+          }
+          tr.appendChild(tdTeacher);
+
+          var tdTime = document.createElement('td');
+          if (it.timeText) {
+            var tDiv = document.createElement('div');
+            tDiv.textContent = it.timeText;
+            tdTime.appendChild(tDiv);
+            if (it.location) {
+              var lDiv = document.createElement('div');
+              lDiv.className = 'hint';
+              lDiv.textContent = it.location;
+              tdTime.appendChild(lDiv);
+            }
+          } else {
+            tdTime.appendChild(U.mkTag('无固定上课时间（在线学习）', 'tag-mute'));
+          }
+          tr.appendChild(tdTime);
+          tbody.appendChild(tr);
+        });
+
+        updateLiveSelectionSummary(filtered);
+      }
+
+      function applyCheckedLive(replaceMode) {
+        var selected = [];
+        Object.keys(liveState.checkedIds).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (k) {
+          if (liveState.checkedIds[k] && liveState.items[k]) selected.push(liveState.items[k]);
+        });
+        if (!selected.length) {
+          U.toast('请先在实时课程表里勾选至少一门课程', 'err');
+          return;
+        }
+        var withTime = $('liveWithTime').checked;
+        var tokens = [];
+        selected.forEach(function (it) {
+          var tok = it.kch;
+          if (withTime && it.timeSpecs && it.timeSpecs.length) tok += '@' + it.timeSpecs[0];
+          if (tokens.indexOf(tok) === -1) tokens.push(tok);
+          var cbKl = document.querySelector('#kklxChecks input[value="' + it.kklxdm + '"]');
+          if (cbKl) cbKl.checked = true;
+        });
+        var nextList = replaceMode ? [] : U.splitList($('kch').value);
+        tokens.forEach(function (t) {
+          if (nextList.indexOf(t) === -1) nextList.push(t);
+        });
+        $('kch').value = nextList.join(', ');
+        updateTargetPreview();
+        renderLiveRows();
+        renderCatalogRows();
+        U.toast((replaceMode ? '已替换为 ' : '已追加 ') + tokens.length + ' 项到目标课程号（记得点“保存配置”）', 'ok');
+      }
+
+      async function fetchChoosedCourses() {
+        var btn = $('btnChoosedFetch');
+        btn.disabled = true;
+        btn.textContent = '查询中…';
+        try {
+          var res = await U.api('/api/choosed-courses', 'POST', {});
+          liveState.choosed = res.choosed || [];
+          liveState.choosedLoaded = true;
+          refreshLiveViews();
+          U.toast('已加载 ' + liveState.choosed.length + ' 门已选课程', 'ok');
+        } catch (e) {
+          U.toast(e.message, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '查看我的已选课程';
+        }
+      }
+
+      async function fetchLiveCourses() {
+        var btn = $('btnLiveFetch');
+        btn.disabled = true;
+        btn.textContent = '正在拉取实时余量…';
+        try {
+          var res = await U.api('/api/live-courses', 'POST', { includeDetails: $('liveIncludeDetails').checked });
+          liveState.items = res.items || [];
+          liveState.choosed = res.choosed || [];
+          liveState.choosedLoaded = true;
+          liveState.fetchedAt = res.fetchedAt || '';
+          liveState.openCount = res.openCount || 0;
+          liveState.fullCount = res.fullCount || 0;
+          liveState.unavailableCount = res.unavailableCount || 0;
+          liveState.checkedIds = {};
+          refreshLiveMeta();
+          renderLiveRows();
+          U.toast('已拉取 ' + liveState.items.length + ' 条实时记录（有空余 ' + liveState.openCount + ' 门）', 'ok');
+        } catch (e) {
+          U.toast(e.message, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '查询实时开课与余量';
+        }
+      }
+
+      async function loadCachedLiveCourses() {
+        try {
+          var res = await U.api('/api/live-courses', 'GET');
+          if (res && !res.empty && Array.isArray(res.items) && res.items.length) {
+            liveState.items = res.items;
+            liveState.choosed = res.choosed || [];
+            liveState.choosedLoaded = true;
+            liveState.fetchedAt = res.fetchedAt || '';
+            liveState.openCount = res.openCount || 0;
+            liveState.fullCount = res.fullCount || 0;
+            liveState.unavailableCount = res.unavailableCount || 0;
+            refreshLiveMeta();
+            renderLiveRows();
+          }
+        } catch (e) {}
+      }
+
+      async function loadInitial() {
+        try {
+          var data = await U.api('/api/config');
+          liveState.lockedCourses = (data.config && data.config.lockedCourses) || [];
+          lastLockedSig = JSON.stringify(liveState.lockedCourses);
+          fillForm(data.config);
+          U.updateRuntimePills({ running: false, hasState: data.hasState, hasTemplates: data.hasTemplates });
+          if (!data.exists) U.toast('当前尚未生成 config.json，填写后点击保存即可创建', '');
+        } catch (e) {
+          U.toast('加载配置失败: ' + e.message, 'err');
+        }
+      }
+
+      async function pollStatus() {
+        try {
+          var st = await U.api('/api/status?since=0');
+          U.updateRuntimePills(st);
+          $('runningHintBanner').classList.toggle('hidden', !st.running);
+          if (Array.isArray(st.lockedCourses)) {
+            var nextSig = JSON.stringify(st.lockedCourses);
+            if (nextSig !== lastLockedSig) {
+              lastLockedSig = nextSig;
+              liveState.lockedCourses = st.lockedCourses;
+              refreshLiveViews();
+            }
+          }
+        } catch (e) {}
+      }
+
+      $('btnTogglePw').addEventListener('click', function () {
+        var inp = $('password');
+        var show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        this.textContent = show ? '隐藏' : '显示';
+      });
+      $('btnAppendJwglxt').addEventListener('click', function () {
+        var v = $('base').value.trim().replace(/\/+$/, '');
+        if (v && !/\/jwglxt$/i.test(v)) $('base').value = v + '/jwglxt';
+        updateUrlPreview();
+      });
+      $('base').addEventListener('input', updateUrlPreview);
+      $('indexPath').addEventListener('input', updateUrlPreview);
+      $('gnmkdm').addEventListener('input', updateUrlPreview);
+      $('kch').addEventListener('input', function () {
+        updateTargetPreview();
+        renderCatalogRows();
+        renderLiveRows();
+      });
+      $('kw').addEventListener('input', updateTargetPreview);
+      $('jxb').addEventListener('input', updateTargetPreview);
+      $('priorityMode').addEventListener('change', updateTargetPreview);
+      $('intervalSec').addEventListener('input', function () {
+        var v = Number(this.value);
+        $('intervalWarn').style.color = (v > 0 && v < 1.5) ? '#dc2626' : '';
+      });
+
+      $('btnSave').addEventListener('click', async function () {
+        try {
+          var res = await U.api('/api/config', 'POST', readForm());
+          liveState.lockedCourses = (res.config && res.config.lockedCourses) || liveState.lockedCourses;
+          fillForm(res.config);
+          U.toast('已保存到 config.json（目标 ' + res.targetsCount + ' 项）' + (res.hotReloaded ? ' · 运行中进程将自动热重载' : ''), 'ok');
+          pollStatus();
+        } catch (e) {
+          U.toast(e.message, 'err');
+        }
+      });
+
+      $('btnStart').addEventListener('click', async function () {
+        try {
+          var payload = readForm();
+          await U.api('/api/start', 'POST', payload);
+          window.location.href = '/monitor';
+        } catch (e) {
+          U.toast(e.message, 'err');
+        }
+      });
+      U.bindHeaderControls({ onPoll: pollStatus });
+
+      $('tabBtnLive').addEventListener('click', function () { switchPickerTab('live'); });
+      $('tabBtnImport').addEventListener('click', function () { switchPickerTab('import'); });
+
+      $('btnCatImport').addEventListener('click', function () { $('catFileInput').click(); });
+      $('catFileInput').addEventListener('change', function () { handleCatalogFiles(this.files); });
+      var dropZone = $('catDropZone');
+      dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.classList.add('dragover'); });
+      dropZone.addEventListener('dragleave', function () { dropZone.classList.remove('dragover'); });
+      dropZone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files) handleCatalogFiles(e.dataTransfer.files);
+      });
+      $('btnCatClear').addEventListener('click', function () {
+        catalogState.items = [];
+        catalogState.parsedFiles = [];
+        catalogState.skippedFiles = [];
+        catalogState.checkedIds = {};
+        try { localStorage.removeItem(CAT_STORAGE_KEY); } catch (e) {}
+        refreshCatalogMeta();
+        renderCatalogRows();
+        U.toast('已清空导入的课表', '');
+      });
+      ['catSearch', 'catExclude'].forEach(function (id) { $(id).addEventListener('input', renderCatalogRows); });
+      ['catDay', 'catSlot', 'catType', 'catHideRestricted'].forEach(function (id) { $(id).addEventListener('change', renderCatalogRows); });
+      $('catSelectAll').addEventListener('change', function () {
+        var check = this.checked;
+        getFilteredCatalog().forEach(function (r) { catalogState.checkedIds[r.idx] = check; });
+        renderCatalogRows();
+      });
+      $('btnCatUncheck').addEventListener('click', function () { catalogState.checkedIds = {}; renderCatalogRows(); });
+      $('btnCatAppend').addEventListener('click', function () { applyCheckedCatalog(false); });
+      $('btnCatReplace').addEventListener('click', function () { applyCheckedCatalog(true); });
+
+      $('btnChoosedFetch').addEventListener('click', fetchChoosedCourses);
+      $('btnLiveFetch').addEventListener('click', fetchLiveCourses);
+      $('liveSearch').addEventListener('input', renderLiveRows);
+      ['liveStatus', 'liveOnlyOpen', 'liveCategory', 'liveDay', 'liveSlot'].forEach(function (id) {
+        $(id).addEventListener('change', renderLiveRows);
+      });
+      $('liveSelectAll').addEventListener('change', function () {
+        var check = this.checked;
+        getFilteredLive().forEach(function (r) { liveState.checkedIds[r.idx] = check; });
+        renderLiveRows();
+      });
+      $('btnLiveUncheck').addEventListener('click', function () { liveState.checkedIds = {}; renderLiveRows(); });
+      $('btnLiveAppend').addEventListener('click', function () { applyCheckedLive(false); });
+      $('btnLiveReplace').addEventListener('click', function () { applyCheckedLive(true); });
+
+      loadCatalogCache();
+      loadCachedLiveCourses();
+      loadInitial();
+      pollStatus();
+      setInterval(pollStatus, 2500);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>正方教务选课控制台 · 实时监控页</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>正方教务选课控制台</h1>
+      <nav class="page-nav" aria-label="页面切换">
+        <a href="/monitor" class="nav-link active" id="navMonitor">📊 监控页</a>
+        <a href="/config" class="nav-link" id="navConfig">⚙️ 配置页</a>
+      </nav>
+      <div class="pills">
+        <span id="runPill" class="pill"><span class="dot"></span><span id="runText">未运行</span></span>
+        <span id="statePill" class="pill"><span class="dot"></span><span id="stateText">会话: 未保存</span></span>
+        <span id="tplPill" class="pill"><span class="dot"></span><span id="tplText">模板: 未采集</span></span>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnClearSession" type="button" title="清除已保存的 state.json 与 templates.json，换号或页签变化时使用">清除缓存会话</button>
+      <button id="btnStart" type="button" class="btn-success">启动抢课</button>
+      <button id="btnStop" type="button" class="btn-danger" disabled>停止抢课</button>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <div id="noConfigBanner" class="banner hidden" style="margin-bottom:14px;">
+      <span>当前还没有设置任何目标课程，请先到配置页填写课程号 / 关键词或导入课表。</span>
+      <a href="/config" class="btn-link btn-sm btn-primary">前往配置页</a>
+    </div>
+
+    <div class="monitor-grid">
+      <!-- 左栏：日志 + 目前状态 -->
+      <section class="stack">
+        <div class="card">
+          <h2>
+            <span>实时运行日志</span>
+            <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label style="font-weight:500;font-size:12px;display:inline-flex;align-items:center;gap:4px;" title="隐藏日常查询与重复命中刷屏，仅保留失败/成功/热重载等关键记录">
+                <input id="hideRoutineLogs" type="checkbox" />只看重点
+              </label>
+              <label style="font-weight:500;font-size:12px;display:inline-flex;align-items:center;gap:4px;">
+                <input id="autoScroll" type="checkbox" checked />自动滚底
+              </label>
+              <button id="btnClearLog" type="button" class="btn-sm">清屏</button>
+            </span>
+          </h2>
+          <div id="logBox" class="log-box"><div class="log-line log-dim">点击顶部「启动抢课」，此处会实时显示登录、抢课及错误原因日志…</div></div>
+        </div>
+
+        <div id="runtimeStatusCard" class="card">
+          <h2>
+            <span>目前状态</span>
+            <span id="rtPhaseBadge" class="tag tag-mute">未运行</span>
+          </h2>
+          <div id="rtStrategyBar" class="rt-strategy-bar">
+            <label title="勾选=实跑提交报名；取消=干跑只看不提交"><input id="stLiveMode" type="checkbox" />实跑报名</label>
+            <label title="触及教务最高选课门次上限时，高优课确认有空位自动先退低优课并换选（失败自动报回原课）"><input id="stAutoReplace" type="checkbox" />上限自动换选</label>
+            <label title="遇时间冲突时自动退选可退选修冲突课并重选"><input id="stAutoDrop" type="checkbox" />冲突自动退</label>
+            <span class="hint" style="margin-left:auto;">切换即保存热重载</span>
+          </div>
+          <div id="rtSummary" class="rt-summary">启动抢课后会实时展示符合条件课程人数、已选课程与仍在轮询规则。</div>
+
+          <div class="rt-sec">
+            <div class="rt-sec-title">
+              <span>📋 符合条件的课程（实时人数 / 状态）</span>
+              <span id="rtMatchedCount" class="hint"></span>
+            </div>
+            <div id="rtMatchedList" class="rt-list">
+              <div class="hint">暂无命中课程记录</div>
+            </div>
+          </div>
+
+          <div class="rt-sec">
+            <div class="rt-sec-title">
+              <span>✅ 选上了什么</span>
+              <span id="rtChoosedCount" class="hint"></span>
+            </div>
+            <div id="rtChoosedList" class="rt-list">
+              <div class="hint">暂无同步数据（启动抢课或右侧点「刷新我的已选课程」）</div>
+            </div>
+          </div>
+
+          <div class="rt-sec">
+            <div class="rt-sec-title">
+              <span>🔄 还在轮询什么（按优先级）</span>
+              <span id="rtPollingCount" class="hint"></span>
+            </div>
+            <div id="rtPollingList" class="rt-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右栏：当前空余课程（实时固定位置） + 我的已选课程快捷管理 -->
+      <section class="stack">
+        <div id="openCoursesCard" class="card">
+          <h2>
+            <span>🟢 当前空余课程（实时刷新 · 固定位置 · 人工选/锁）</span>
+            <span id="openCourseBadge" class="tag tag-mute">待同步</span>
+          </h2>
+          <div class="open-toolbar">
+            <input id="openSearch" type="text" placeholder="搜索空余课程 / 教师 / 课号 / 时间…" />
+            <label style="font-weight:500;font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;" title="实跑模式下，空余课程中发现匹配目标（targets）且未满的课程直接提交选课；抢课运行中无论是否勾选都会立刻唤醒抢课，点击「停止抢课」会自动暂停直选">
+              <input id="openAutoSelectTarget" type="checkbox" checked />命中目标即选
+            </label>
+            <select id="openRefreshInterval" title="设置全校空余课程自动刷新间隔" style="width:auto;padding:4px 7px;font-size:12px;">
+              <option value="8" selected>自动刷新 8s</option>
+              <option value="15">自动刷新 15s</option>
+              <option value="25">自动刷新 25s</option>
+              <option value="0">关闭自动刷新</option>
+            </select>
+            <button id="btnOpenRefresh" type="button" class="btn-sm btn-primary">立即刷新</button>
+          </div>
+          <div id="openMetaHint" class="hint" style="margin-bottom:8px;">登录采集模板后将自动拉取并实时刷新仍有空位的课程，按固定顺序展示、不随余量跳动；人工选课后自动锁定，仅支持人工解锁。</div>
+          <div id="openCoursesList" class="open-list-wrap">
+            <div class="hint">暂无空余课程数据（等待首次同步或点击「立即刷新」）</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>
+            <span>📋 我的已选课程（实时对照 / 退选与锁定）</span>
+            <button id="btnChoosedFetch" type="button" class="btn-sm">刷新我的已选课程</button>
+          </h2>
+          <div id="choosedHeadline" class="hint" style="margin-bottom:8px;">不重登直接复用 state.json 查询教务实况，可在右侧对已选课程做锁定保护或退选。</div>
+          <div id="choosedSection" class="cat-table-wrap hidden" style="max-height:260px;">
+            <table class="cat-table">
+              <thead>
+                <tr>
+                  <th>课程号 / 班号</th>
+                  <th>课程名称</th>
+                  <th>任课教师</th>
+                  <th>时间地点</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="choosedTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/shared.js"></script>
+  <script>
+    (function () {
+      var U = window.GrabUI;
+      var $ = U.$;
+      var lastSeq = 0;
+      var hasCustomClearNotice = false;
+      var cachedConfig = null;
+      var lastStatusPayload = null;
+      var lastRtSig = '';
+      var lastLockedSig = '';
+      var latestSessionReady = false;
+      var autoBootFetchedOpen = false;
+      var autoRefreshPaused = false;
+      var openFetchInFlight = false;
+      var strategySaveInFlight = false;
+      var openRefreshTimer = null;
+      var openStableKeys = [];
+
+      function getRefreshSec() {
+        var el = $('openRefreshInterval');
+        return el ? Math.max(0, Number(el.value) || 0) : 8;
+      }
+
+      function syncStrategyControls(cfgOrRt) {
+        if (!cfgOrRt) return;
+        if ($('stLiveMode')) $('stLiveMode').checked = !cfgOrRt.dryRun;
+        if ($('stAutoReplace')) $('stAutoReplace').checked = !!cfgOrRt.autoReplaceQuota;
+        if ($('stAutoDrop')) $('stAutoDrop').checked = !!cfgOrRt.autoDropConflict;
+      }
+
+      async function saveQuickStrategy() {
+        var payload = {
+          dryRun: !$('stLiveMode').checked,
+          autoReplaceQuota: $('stAutoReplace').checked,
+          autoDropConflict: $('stAutoDrop').checked
+        };
+        strategySaveInFlight = true;
+        try {
+          var res = await U.api('/api/strategy', 'POST', payload);
+          cachedConfig = res.config || cachedConfig;
+          syncStrategyControls(res.config);
+          U.toast('策略已更新' + (res.hotReloaded ? '并热重载生效' : ''), 'ok');
+          pollStatus();
+        } catch (e) {
+          U.toast(e.message, 'err');
+          if (cachedConfig) syncStrategyControls(cachedConfig);
+        } finally {
+          strategySaveInFlight = false;
+        }
+      }
+
+      async function promoteRule(m, mode, btn) {
+        if (!m || !m.ruleType || !m.ruleValue) return;
+        if (btn) btn.disabled = true;
+        try {
+          var res = await U.api('/api/targets/promote', 'POST', {
+            ruleType: m.ruleType,
+            ruleValue: m.ruleValue,
+            rawFilter: m.rawFilter || '',
+            mode: mode
+          });
+          cachedConfig = res.config || cachedConfig;
+          U.toast('已' + (mode === 'top' ? '置顶' : '上移') + ' [' + m.ruleValue + ']' + (res.hotReloaded ? '，已热重载' : ''), 'ok');
+          pollStatus();
+        } catch (e) {
+          U.toast(e.message, 'err');
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function addOpenToTargets(it, btn) {
+        if (!it || !it.kch) return;
+        var siblings = (liveState.items || []).filter(function (x) { return x && x.kch === it.kch; });
+        var timeSpec = (siblings.length > 1 && it.timeSpecs && it.timeSpecs.length) ? it.timeSpecs[0] : '';
+        if (btn) btn.disabled = true;
+        try {
+          var res = await U.api('/api/targets/add', 'POST', {
+            kch: it.kch,
+            timeSpec: timeSpec,
+            kklxdm: it.kklxdm || it.kl || '10'
+          });
+          cachedConfig = res.config || cachedConfig;
+          it.matchesTarget = true;
+          it.matchedRule = res.token || it.kch;
+          $('noConfigBanner').classList.toggle('hidden', true);
+          syncAllViews();
+          U.toast((res.alreadyExists ? '已在目标中: ' : '已加入目标: ') + (res.token || it.kch) + (res.hotReloaded ? '（热重载）' : ''), 'ok');
+          pollStatus();
+        } catch (e) {
+          U.toast(e.message, 'err');
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      var liveState = {
+        items: [],
+        choosed: [],
+        choosedLoaded: false,
+        lockedCourses: [],
+        fetchedAt: '',
+        openCount: 0,
+        fullCount: 0,
+        unavailableCount: 0
+      };
+
+      function appendLogs(logs) {
+        if (!logs || !logs.length) return;
+        var box = $('logBox');
+        if (!hasCustomClearNotice && box.firstElementChild && box.firstElementChild.textContent.indexOf('点击顶部') > -1) {
+          box.innerHTML = '';
+        }
+        hasCustomClearNotice = true;
+        logs.forEach(function (item) {
+          var div = document.createElement('div');
+          div.className = 'log-line log-' + (item.level || 'info');
+          div.textContent = item.text;
+          box.appendChild(div);
+        });
+        while (box.children.length > 600) box.removeChild(box.firstElementChild);
+        if ($('autoScroll').checked) box.scrollTop = box.scrollHeight;
+      }
+
+      function buildIdleRulesFromCfg(cfg) {
+        var t = (cfg && cfg.targets) || {};
+        var mode = t.priorityMode === 'kw_first' ? 'kw_first' : 'kch_first';
+        var kws = U.splitList(t.kw).map(function (v) { return { type: 'kw', value: v }; });
+        var kchs = U.splitList(t.kch).map(function (v) { return { type: 'kch', value: v }; });
+        var jxbs = U.splitList(t.jxb).map(function (v) { return { type: 'jxb', value: v }; });
+        var rules = mode === 'kw_first' ? kws.concat(kchs, jxbs) : kchs.concat(jxbs, kws);
+        return rules.map(function (r, idx) {
+          var raw = String(r.value || '');
+          var at = raw.indexOf('@');
+          return {
+            prio: idx + 1,
+            type: r.type,
+            value: at > -1 ? raw.slice(0, at).trim() : raw,
+            rawFilter: at > -1 ? raw.slice(at + 1).trim() : '',
+            status: 'waiting',
+            statusLabel: '待启动轮询'
+          };
+        });
+      }
+
+      function syncAllViews() {
+        U.renderChoosedTable({
+          stateObj: liveState,
+          onChanged: syncAllViews
+        });
+        renderOpenCourses();
+        renderRuntimeStatus(lastStatusPayload);
+      }
+
+      function renderRuntimeStatus(st) {
+        lastStatusPayload = st || lastStatusPayload;
+        var rt = st && st.runtimeStatus ? st.runtimeStatus : null;
+        var nowRef = (st && st.serverNow) || Date.now();
+        var running = !!(st && st.running);
+
+        var badge = $('rtPhaseBadge');
+        if (!rt) {
+          badge.className = 'tag ' + (running ? 'tag-blue' : 'tag-mute');
+          badge.textContent = running ? '启动中' : '未运行';
+        } else if (rt.phase === 'quota_full') {
+          badge.className = 'tag tag-green';
+          badge.textContent = '已选满完成';
+        } else if (rt.phase === 'server_quota_full') {
+          badge.className = 'tag ' + (rt.autoReplaceQuota ? 'tag-blue' : 'tag-warn');
+          badge.textContent = rt.autoReplaceQuota ? '上限盯盘换选' : '上限已停轮报';
+        } else if (rt.phase === 'session_expired') {
+          badge.className = 'tag tag-warn';
+          badge.textContent = '会话失效';
+        } else if (!running) {
+          badge.className = 'tag tag-mute';
+          badge.textContent = '已停止(保留快照)';
+        } else if (rt.phase === 'waiting_open' || rt.phase === 'logging_in') {
+          badge.className = 'tag tag-purple';
+          badge.textContent = rt.phase === 'waiting_open' ? '蹲守等开选' : '登录采集中';
+        } else {
+          badge.className = 'tag ' + (rt.dryRun ? 'tag-blue' : 'tag-green');
+          badge.textContent = rt.dryRun ? '干跑监控中' : '实跑抢课中';
+        }
+
+        var choosed = (rt && (rt.choosedSynced || (rt.choosed && rt.choosed.length)))
+          ? (rt.choosed || [])
+          : (liveState.choosedLoaded ? (liveState.choosed || []) : []);
+        var choosedFromCache = !rt && !!(liveState.choosedLoaded);
+        var rules = (rt && rt.pollingRules && rt.pollingRules.length) ? rt.pollingRules : buildIdleRulesFromCfg(cachedConfig);
+        var matched = (rt && rt.matchedCourses) ? rt.matchedCourses : [];
+
+        var sig = JSON.stringify({
+          r: running,
+          u: rt && rt.updatedAt,
+          p: rt && rt.phaseText,
+          sc: rt && rt.scanCount,
+          ch: choosed.length,
+          cc: choosedFromCache,
+          rc: rules.length,
+          mc: matched.length,
+          lk: JSON.stringify(liveState.lockedCourses || []),
+          nowTick: running ? Math.floor(nowRef / 1000) : 0
+        });
+        if (!running && sig === lastRtSig) return;
+        lastRtSig = sig;
+
+        var sumEl = $('rtSummary');
+        sumEl.innerHTML = '';
+        if (!rt) {
+          sumEl.appendChild(U.mkTag(running ? '正在启动进程…' : '当前未运行', 'tag-mute'));
+          if (choosedFromCache) sumEl.appendChild(U.mkTag('已同步已选 ' + choosed.length + ' 门', 'tag-blue'));
+        } else {
+          sumEl.appendChild(U.mkTag(rt.phaseText || (rt.dryRun ? '干跑' : '实跑'), running ? 'tag-blue' : 'tag-mute'));
+          if (rt.scanCount > 0) sumEl.appendChild(U.mkTag('第 ' + rt.scanCount + ' 轮 (' + (rt.intervalSec || 2.5) + 's)', 'tag-teal'));
+          if (rt.tabs && rt.tabs.length) {
+            var tabText = rt.tabs.map(function (t) {
+              return t.kl + ':' + (t.hasTemplate ? ((t.count != null ? t.count + '门' : '已开')) : '未开');
+            }).join(' / ');
+            sumEl.appendChild(U.mkTag('类别 ' + tabText, 'tag-mute'));
+          }
+          if (rt.lastScanAt) {
+            var tHint = document.createElement('span');
+            tHint.className = 'hint';
+            tHint.textContent = '更新 ' + U.fmtClock(rt.lastScanAt);
+            sumEl.appendChild(tHint);
+          }
+        }
+
+        $('rtChoosedCount').textContent = choosed.length
+          ? ('共 ' + choosed.length + ' 门' + (rt && rt.grabbedCount ? '（本轮新抢 ' + rt.grabbedCount + ' 门）' : '') + (choosedFromCache ? ' · 来自手动查询' : ''))
+          : '';
+        var chBox = $('rtChoosedList');
+        chBox.innerHTML = '';
+        if (!choosed.length) {
+          var chEmpty = document.createElement('div');
+          chEmpty.className = 'hint';
+          chEmpty.textContent = (rt && rt.choosedSynced)
+            ? '当前已选课表为空'
+            : '启动抢课后会自动同步，也可点击右侧「刷新我的已选课程」';
+          chBox.appendChild(chEmpty);
+        } else {
+          choosed.forEach(function (c) {
+            var isLocked = !!c.locked || U.isCourseLocked(liveState.lockedCourses, c);
+            var line = document.createElement('div');
+            line.className = 'rt-choosed-line' + (isLocked ? ' is-locked' : '');
+            var fullDesc = [
+              '[' + (c.kch || c.kch_id) + '] ' + (c.kcmc || '') + (c.jxbmc ? '（' + c.jxbmc + '）' : ''),
+              c.teacher || '',
+              c.credit ? (c.credit + '学分') : '',
+              c.timeText || '',
+              c.location || ''
+            ].filter(Boolean).join(' · ');
+            line.title = fullDesc;
+
+            var txt = document.createElement('span');
+            txt.className = 'rt-choosed-text';
+            txt.textContent = [
+              '[' + (c.kch || c.kch_id) + '] ' + (c.kcmc || ''),
+              c.teacher || '',
+              c.timeText || ''
+            ].filter(Boolean).join(' · ');
+            line.appendChild(txt);
+
+            var tags = document.createElement('span');
+            tags.className = 'rt-choosed-tags';
+            tags.appendChild(U.mkTag(c.grabbedHere ? '本轮抢中' : '已选上', c.grabbedHere ? 'tag-open' : 'tag-green'));
+            if (isLocked) tags.appendChild(U.mkTag('🔒已锁', 'tag-lock', '已人工锁定（禁退/禁重选）'));
+            line.appendChild(tags);
+
+            chBox.appendChild(line);
+          });
+        }
+
+        $('rtPollingCount').textContent = rules.length ? ('共 ' + rules.length + ' 条规则') : '';
+        var pBox = $('rtPollingList');
+        pBox.innerHTML = '';
+        if (!rules.length) {
+          var pEmpty = document.createElement('div');
+          pEmpty.className = 'hint';
+          pEmpty.textContent = '尚未填写任何目标课程，请前往「配置页」添加';
+          pBox.appendChild(pEmpty);
+        } else {
+          rules.forEach(function (r) {
+            var row = document.createElement('div');
+            row.className = 'rt-poll-row';
+            var left = document.createElement('span');
+            var typeLabel = r.type === 'kch' ? '课号' : (r.type === 'jxb' ? '班ID' : '关键词');
+            left.textContent = '#' + r.prio + ' [' + typeLabel + '] ' + r.value + (r.rawFilter ? '@' + r.rawFilter : '');
+            left.style.fontWeight = '600';
+            row.appendChild(left);
+
+            var cdSec = (r.cooldownUntil && r.cooldownUntil > nowRef) ? Math.ceil((r.cooldownUntil - nowRef) / 1000) : 0;
+            var labelTxt = r.statusLabel || '';
+            if (r.status === 'cooling' && cdSec > 0 && r.cooldownReason !== 'vacancy') {
+              labelTxt = '命中 ' + r.matchedCount + ' 项 · 冷却 ' + cdSec + 's';
+            }
+            var tagCls = r.status === 'selected'
+              ? 'tag-green'
+              : (r.status === 'locked' ? 'tag-lock' : ((r.status === 'ready' || (r.status === 'cooling' && r.cooldownReason === 'vacancy')) ? 'tag-blue' : (r.status === 'cooling' ? 'tag-warn' : 'tag-mute')));
+            row.appendChild(U.mkTag(labelTxt, tagCls));
+            pBox.appendChild(row);
+          });
+        }
+
+        $('rtMatchedCount').textContent = matched.length ? ('当前命中 ' + matched.length + ' 条') : '';
+        var mBox = $('rtMatchedList');
+        mBox.innerHTML = '';
+        if (!matched.length) {
+          var mEmpty = document.createElement('div');
+          mEmpty.className = 'hint';
+          mEmpty.textContent = (rt && rt.scanCount > 0)
+            ? '本轮全校在选列表中暂无匹配课程（若微专业/他类课暂未开选，脚本会自动持续盯盘）'
+            : '启动抢课开始首轮扫描后，此处会列出命中的课程、人数与状态';
+          mBox.appendChild(mEmpty);
+        } else {
+          matched.forEach(function (m) {
+            var mLocked = !!m.locked || U.isCourseLocked(liveState.lockedCourses, m);
+            var card = document.createElement('div');
+            var cdSec = (m.cooldownUntil && m.cooldownUntil > nowRef) ? Math.ceil((m.cooldownUntil - nowRef) / 1000) : 0;
+            var cardCls = 'rt-item';
+            if (mLocked) cardCls += ' is-locked';
+            else if (m.actionState === 'selected') cardCls += ' is-selected';
+            else if (m.actionState === 'other_class') cardCls += ' is-other';
+            else if (cdSec > 0) cardCls += ' is-cooling';
+            card.className = cardCls;
+
+            var top = document.createElement('div');
+            top.className = 'rt-row-top';
+            var title = document.createElement('div');
+            title.className = 'rt-title';
+            title.textContent = '[#' + (m.prio + 1) + '] [' + m.kch + '] ' + m.kcmc + (m.jxbmc ? ' · ' + m.jxbmc : '');
+            top.appendChild(title);
+
+            if (m.capacity != null && m.enrolled != null) {
+              var rem = m.remaining != null ? m.remaining : Math.max(0, m.capacity - m.enrolled);
+              top.appendChild(U.mkTag(
+                rem > 0 ? ('余 ' + rem + ' 席 (' + m.enrolled + '/' + m.capacity + ')') : ('已满 (' + m.enrolled + '/' + m.capacity + ')'),
+                rem > 0 ? 'tag-open' : 'tag-full'
+              ));
+            } else {
+              top.appendChild(U.mkTag('人数待抓取', 'tag-mute'));
+            }
+            card.appendChild(top);
+
+            var metaParts = [
+              m.teacher ? ('教师: ' + m.teacher) : '',
+              m.kl ? ('类别' + m.kl) : '',
+              m.credit ? (m.credit + '学分') : '',
+              m.timeText ? m.timeText : (m.hasDetail ? '无固定上课时间（网课/待定）' : '时间待抓取'),
+              m.location || ''
+            ].filter(Boolean);
+            var meta = document.createElement('div');
+            meta.className = 'rt-meta';
+            meta.textContent = metaParts.join(' · ');
+            card.appendChild(meta);
+
+            var statusLine = document.createElement('div');
+            statusLine.style.marginTop = '4px';
+            statusLine.style.display = 'flex';
+            statusLine.style.alignItems = 'center';
+            statusLine.style.flexWrap = 'wrap';
+            statusLine.style.gap = '4px';
+            var stTxt = m.actionLabel || '监控中';
+            var stCls = 'tag-blue';
+            if (m.actionState === 'selected') stCls = m.grabbedHere ? 'tag-open' : 'tag-green';
+            else if (m.actionState === 'quota_stopped') {
+              stCls = 'tag-mute';
+            } else if (mLocked || m.actionState === 'locked') {
+              stTxt = '🔒 已人工锁定(禁选/禁退)';
+              stCls = 'tag-lock';
+            } else if (m.actionState === 'other_class') stCls = 'tag-blue';
+            else if (m.cooldownReason === 'vacancy' && (m.actionState === 'cooling' || m.actionState === 'no_class')) {
+              stTxt = m.actionLabel || (m.actionState === 'no_class' ? '无可选班·盯盘中' : '满员冷却·每轮盯盘');
+              stCls = m.actionState === 'no_class' ? 'tag-warn' : 'tag-blue';
+            } else if (cdSec > 0) {
+              stTxt = (m.actionState === 'no_class' ? '无可选班·冷却 ' : '冷却重试 ') + cdSec + 's';
+              stCls = 'tag-warn';
+            }
+            statusLine.appendChild(U.mkTag(stTxt, stCls));
+            if (mLocked && m.actionState === 'selected') statusLine.appendChild(U.mkTag('🔒 已锁定', 'tag-lock'));
+            if (m.ruleValue) statusLine.appendChild(U.mkTag('命中: ' + m.ruleValue + (m.rawFilter ? '@' + m.rawFilter : ''), 'tag-mute'));
+            if (m.ruleType && m.ruleValue && m.prio > 0) {
+              var prioOps = document.createElement('span');
+              prioOps.className = 'rt-prio-ops';
+              var btnUp = document.createElement('button');
+              btnUp.type = 'button';
+              btnUp.className = 'btn-xs';
+              btnUp.textContent = '↑上移';
+              btnUp.title = '提高该规则顺位（立即保存并热重载）';
+              btnUp.addEventListener('click', function () { promoteRule(m, 'up', btnUp); });
+              prioOps.appendChild(btnUp);
+              var btnTop = document.createElement('button');
+              btnTop.type = 'button';
+              btnTop.className = 'btn-xs';
+              btnTop.textContent = '⏫置顶';
+              btnTop.title = '设为第 1 优先级（立即保存并热重载）';
+              btnTop.addEventListener('click', function () { promoteRule(m, 'top', btnTop); });
+              prioOps.appendChild(btnTop);
+              statusLine.appendChild(prioOps);
+            }
+            card.appendChild(statusLine);
+
+            if (m.lastMsg && m.actionState !== 'selected') {
+              var msgDiv = document.createElement('div');
+              msgDiv.className = 'rt-msg';
+              msgDiv.textContent = '最近结果: ' + m.lastMsg;
+              card.appendChild(msgDiv);
+            }
+            mBox.appendChild(card);
+          });
+        }
+      }
+
+      function syncStableOpenKeys(items) {
+        var openBase = (items || []).filter(function (it) { return it.status === 'open'; }).slice();
+        openBase.sort(function (a, b) {
+          var d = String(a.kl || '').localeCompare(String(b.kl || ''));
+          if (d !== 0) return d;
+          d = String(a.kch || '').localeCompare(String(b.kch || ''));
+          if (d !== 0) return d;
+          d = String(a.jxbmc || '').localeCompare(String(b.jxbmc || ''));
+          if (d !== 0) return d;
+          return String(a.jxb_id || '').localeCompare(String(b.jxb_id || ''));
+        });
+        var posMap = {};
+        openStableKeys.forEach(function (k, idx) { posMap[k] = idx; });
+        openBase.forEach(function (it) {
+          var k = U.itemStableKey(it);
+          if (posMap[k] === undefined) {
+            posMap[k] = openStableKeys.length;
+            openStableKeys.push(k);
+          }
+        });
+        openBase.sort(function (a, b) {
+          return posMap[U.itemStableKey(a)] - posMap[U.itemStableKey(b)];
+        });
+        return openBase;
+      }
+
+      function shortClassSuffix(jxbmc, kch, kcmc) {
+        var s = String(jxbmc || '').trim();
+        if (!s || s === kch || s === kcmc) return '';
+        var m = s.match(/[-_#](\d{1,3})\s*$/);
+        if (m) return '-' + m[1];
+        return s.length <= 8 ? s : '';
+      }
+
+      function renderOpenCourses() {
+        var box = $('openCoursesList');
+        var badge = $('openCourseBadge');
+        var hintEl = $('openMetaHint');
+        var items = liveState.items || [];
+        var allOpen = syncStableOpenKeys(items);
+        var q = ($('openSearch').value || '').trim().toLowerCase();
+        var visibleOpen = allOpen.filter(function (it) {
+          if (!q) return true;
+          var hay = [it.kch, it.kcmc, it.jxbmc, it.teacher, it.category, it.timeText, it.location].join(' ').toLowerCase();
+          return hay.indexOf(q) > -1;
+        });
+
+        badge.className = 'tag ' + (allOpen.length ? 'tag-open' : 'tag-mute');
+        badge.textContent = items.length ? ('当前空余 ' + allOpen.length + ' 门') : '待同步';
+
+        if (liveState.fetchedAt) {
+          var refSec = getRefreshSec();
+          hintEl.textContent = '更新于 ' + U.fmtClock(liveState.fetchedAt) + ' · 共 ' + allOpen.length + ' 个空余教学班'
+            + (autoRefreshPaused ? ' · 会话已过期，等待重登自动恢复' : (refSec > 0 ? (' · 每 ' + refSec + 's 自动刷新（位置固定不随人数跳动）') : ' · 自动刷新已关闭'));
+        }
+
+        box.innerHTML = '';
+        if (!items.length) {
+          var em0 = document.createElement('div');
+          em0.className = 'hint';
+          em0.textContent = '等待同步全校实时余量（已登录采集模板后会自动刷新，或点击「立即刷新」）';
+          box.appendChild(em0);
+          return;
+        }
+        if (!visibleOpen.length) {
+          var em1 = document.createElement('div');
+          em1.className = 'hint';
+          em1.textContent = allOpen.length ? '没有匹配搜索条件的空余课程' : '当前全校暂未发现有空余名额的课程，持续监测中…';
+          box.appendChild(em1);
+          return;
+        }
+
+        visibleOpen.forEach(function (it) {
+          var isLocked = U.isCourseLocked(liveState.lockedCourses, it);
+          var card = document.createElement('div');
+          var cardCls = 'open-tile';
+          if (isLocked) cardCls += ' is-locked';
+          else if (it.selectState === 'exact' || it.selectState === 'course') cardCls += ' is-selected';
+          else if (it.matchesTarget) cardCls += ' is-target';
+          card.className = cardCls;
+          card.title = [
+            '[' + it.kch + '] ' + it.kcmc + (it.jxbmc ? ' · ' + it.jxbmc : ''),
+            '余 ' + it.remaining + ' 席（已选 ' + it.enrolled + '/' + it.capacity + '）',
+            [it.teacher ? ('教师: ' + it.teacher) : '', it.credit ? (it.credit + '学分') : '', it.category || '', it.kl ? ('类别' + it.kl) : ''].filter(Boolean).join(' · '),
+            [it.timeText || '网课/无固定时间', it.location || ''].filter(Boolean).join(' · ')
+          ].filter(Boolean).join('\n');
+
+          var head = document.createElement('div');
+          head.className = 'open-tile-head';
+          var clsShort = shortClassSuffix(it.jxbmc, it.kch, it.kcmc);
+          var codeEl = document.createElement('span');
+          codeEl.className = 'open-tile-code';
+          codeEl.textContent = (it.kch || '') + (clsShort ? (' ' + clsShort) : '');
+          head.appendChild(codeEl);
+          head.appendChild(U.mkTag('余' + it.remaining + ' (' + it.enrolled + '/' + it.capacity + ')', 'tag-open'));
+          card.appendChild(head);
+
+          var title = document.createElement('div');
+          title.className = 'open-tile-title';
+          if (it.matchesTarget) {
+            var tgtBadge = U.mkTag('🎯目标', 'tag-purple', '匹配规则: ' + (it.matchedRule || 'targets'));
+            tgtBadge.style.marginRight = '4px';
+            tgtBadge.style.verticalAlign = '1px';
+            title.appendChild(tgtBadge);
+          }
+          title.appendChild(document.createTextNode(it.kcmc || ''));
+          card.appendChild(title);
+
+          var meta1 = document.createElement('div');
+          meta1.className = 'open-tile-meta1';
+          meta1.textContent = [
+            it.teacher || '教师待定',
+            it.credit ? (it.credit + '分') : '',
+            it.category || '',
+            it.kl ? ('类' + it.kl) : ''
+          ].filter(Boolean).join(' · ');
+          card.appendChild(meta1);
+
+          var meta2 = document.createElement('div');
+          meta2.className = 'open-tile-meta2';
+          meta2.textContent = [
+            it.timeText || '网课/无固定时间',
+            it.location || ''
+          ].filter(Boolean).join(' · ');
+          card.appendChild(meta2);
+
+          if (it.conflictWithChoosed && it.selectState !== 'exact' && it.selectState !== 'course') {
+            var confDiv = document.createElement('div');
+            confDiv.className = 'open-tile-conflict';
+            confDiv.textContent = '⚠ 与《' + (it.conflictCourses || []).join('、') + '》时间冲突';
+            card.appendChild(confDiv);
+          }
+
+          var ops = document.createElement('div');
+          ops.className = 'open-tile-ops';
+          if (isLocked) {
+            ops.appendChild(U.mkTag('🔒已锁', 'tag-lock', '已人工锁定（不可退/不可选）'));
+            if (it.selectState === 'exact' || it.selectState === 'course') ops.appendChild(U.mkTag('已选', 'tag-green', '已选此班'));
+            var btnUnlock = document.createElement('button');
+            btnUnlock.type = 'button';
+            btnUnlock.className = 'btn-xs';
+            btnUnlock.style.marginLeft = 'auto';
+            btnUnlock.textContent = '🔓解锁';
+            btnUnlock.title = '人工解除锁定（恢复可退/可选）';
+            btnUnlock.addEventListener('click', function () { U.toggleCourseLock(liveState, it, false, btnUnlock, function () { syncAllViews(); pollStatus(); }); });
+            ops.appendChild(btnUnlock);
+          } else if (it.selectState === 'exact' || it.selectState === 'course') {
+            ops.appendChild(U.mkTag('已选此班', 'tag-green'));
+            var btnLockSel = document.createElement('button');
+            btnLockSel.type = 'button';
+            btnLockSel.className = 'btn-xs';
+            btnLockSel.style.marginLeft = 'auto';
+            btnLockSel.textContent = '🔒锁定';
+            btnLockSel.title = '锁定防误退';
+            btnLockSel.addEventListener('click', function () { U.toggleCourseLock(liveState, it, true, btnLockSel, function () { syncAllViews(); pollStatus(); }); });
+            ops.appendChild(btnLockSel);
+          } else if (it.selectState === 'other_class') {
+            ops.appendChild(U.mkTag('已选他班', 'tag-blue', '同课已选他班（如需换班请先退原班）'));
+            if (!it.matchesTarget) {
+              var btnAddOther = document.createElement('button');
+              btnAddOther.type = 'button';
+              btnAddOther.className = 'btn-xs';
+              btnAddOther.style.marginLeft = 'auto';
+              btnAddOther.textContent = '+目标';
+              btnAddOther.title = '加入目标列表并热重载';
+              btnAddOther.addEventListener('click', function () { addOpenToTargets(it, btnAddOther); });
+              ops.appendChild(btnAddOther);
+            }
+          } else {
+            var btnPick = document.createElement('button');
+            btnPick.type = 'button';
+            btnPick.className = 'btn-success btn-xs';
+            btnPick.style.flex = '1';
+            btnPick.textContent = it.matchesTarget ? '选课并锁定' : '选并锁';
+            btnPick.title = '人工选课并自动锁定（防误退）';
+            btnPick.addEventListener('click', function () { U.manualSelectCourse(liveState, it, btnPick, function () { syncAllViews(); pollStatus(); }); });
+            ops.appendChild(btnPick);
+
+            if (!it.matchesTarget) {
+              var btnAddTarget = document.createElement('button');
+              btnAddTarget.type = 'button';
+              btnAddTarget.className = 'btn-xs';
+              btnAddTarget.textContent = '+目标';
+              btnAddTarget.title = '加入自动抢课目标列表并热重载';
+              btnAddTarget.addEventListener('click', function () { addOpenToTargets(it, btnAddTarget); });
+              ops.appendChild(btnAddTarget);
+            }
+
+            var btnLockOnly = document.createElement('button');
+            btnLockOnly.type = 'button';
+            btnLockOnly.className = 'btn-xs';
+            btnLockOnly.textContent = it.matchesTarget ? '🔒锁定' : '🔒锁';
+            btnLockOnly.title = '仅锁定此课（禁止自动和手动选/退）';
+            btnLockOnly.addEventListener('click', function () { U.toggleCourseLock(liveState, it, true, btnLockOnly, function () { syncAllViews(); pollStatus(); }); });
+            ops.appendChild(btnLockOnly);
+          }
+          card.appendChild(ops);
+          box.appendChild(card);
+        });
+      }
+
+      async function fetchOpenCourses(opts) {
+        var silent = !!(opts && opts.silent);
+        if (openFetchInFlight) return;
+        openFetchInFlight = true;
+        var btn = $('btnOpenRefresh');
+        btn.disabled = true;
+        btn.textContent = '刷新中…';
+        try {
+          var res = await U.api('/api/live-courses', 'POST', {
+            includeDetails: true,
+            autoSelectTargets: $('openAutoSelectTarget').checked
+          });
+          autoRefreshPaused = false;
+          liveState.items = res.items || [];
+          liveState.choosed = res.choosed || [];
+          liveState.choosedLoaded = true;
+          liveState.fetchedAt = res.fetchedAt || '';
+          liveState.openCount = res.openCount || 0;
+          liveState.fullCount = res.fullCount || 0;
+          liveState.unavailableCount = res.unavailableCount || 0;
+          syncAllViews();
+          if (res.autoAction && res.autoAction.mode === 'direct_selected' && res.autoAction.count) {
+            var selNames = (res.autoAction.selected || []).map(function (s) { return s.kcmc || s.kch; }).join('、');
+            U.toast('空余发现目标并已直接选上: ' + selNames, 'ok');
+            pollStatus();
+          } else if (res.autoAction && res.autoAction.mode === 'woke_grabber' && res.autoAction.count) {
+            U.toast('发现空余目标课，已立即唤醒抢课进程报名！', 'ok');
+            pollStatus();
+          } else if (!silent) {
+            U.toast('已刷新 ' + liveState.items.length + ' 条记录（空余 ' + liveState.openCount + ' 门）', 'ok');
+          }
+        } catch (e) {
+          if (/会话|过期|挤下线|HTTP 401/i.test(e.message || '')) {
+            autoRefreshPaused = true;
+            renderOpenCourses();
+          }
+          if (!silent) U.toast(e.message, 'err');
+        } finally {
+          openFetchInFlight = false;
+          btn.disabled = false;
+          btn.textContent = '立即刷新';
+        }
+      }
+
+      async function fetchChoosedCourses() {
+        var btn = $('btnChoosedFetch');
+        btn.disabled = true;
+        btn.textContent = '查询中…';
+        try {
+          var res = await U.api('/api/choosed-courses', 'POST', {});
+          liveState.choosed = res.choosed || [];
+          liveState.choosedLoaded = true;
+          syncAllViews();
+          U.toast('已加载 ' + liveState.choosed.length + ' 门已选课程', 'ok');
+        } catch (e) {
+          U.toast(e.message, 'err');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '刷新我的已选课程';
+        }
+      }
+
+      async function loadInitial() {
+        try {
+          var data = await U.api('/api/config');
+          cachedConfig = data.config;
+          syncStrategyControls(cachedConfig);
+          liveState.lockedCourses = (data.config && data.config.lockedCourses) || [];
+          lastLockedSig = JSON.stringify(liveState.lockedCourses);
+          var hasAnyTarget = !!buildIdleRulesFromCfg(cachedConfig).length;
+          $('noConfigBanner').classList.toggle('hidden', hasAnyTarget);
+          U.updateRuntimePills({ running: false, hasState: data.hasState, hasTemplates: data.hasTemplates });
+          syncAllViews();
+        } catch (e) {
+          U.toast('加载配置失败: ' + e.message, 'err');
+        }
+      }
+
+      async function pollStatus() {
+        try {
+          var st = await U.api('/api/status?since=' + lastSeq);
+          lastSeq = st.nextSeq || lastSeq;
+          var lockedChanged = false;
+          if (Array.isArray(st.lockedCourses)) {
+            var nextLockSig = JSON.stringify(st.lockedCourses);
+            if (nextLockSig !== lastLockedSig) {
+              lastLockedSig = nextLockSig;
+              liveState.lockedCourses = st.lockedCourses;
+              lockedChanged = true;
+            }
+          }
+          latestSessionReady = !!(st.hasState && st.hasTemplates);
+          if (st.runtimeStatus && !strategySaveInFlight) syncStrategyControls(st.runtimeStatus);
+          U.updateRuntimePills(st);
+          appendLogs(st.logs);
+          renderRuntimeStatus(st);
+          if (lockedChanged) syncAllViews();
+
+          var rtPhaseNow = st.runtimeStatus && st.runtimeStatus.phase;
+          var sessionRecovered = autoRefreshPaused && latestSessionReady && st.running &&
+            rtPhaseNow && rtPhaseNow !== 'session_expired' && rtPhaseNow !== 'logging_in' && rtPhaseNow !== 'waiting_open';
+          if (sessionRecovered) {
+            autoRefreshPaused = false;
+            renderOpenCourses();
+            if (getRefreshSec() > 0 && !openFetchInFlight) {
+              U.toast('会话重登恢复，已自动恢复空余课程刷新', 'ok');
+              fetchOpenCourses({ silent: true });
+            }
+          }
+
+          if (latestSessionReady && !autoBootFetchedOpen && getRefreshSec() > 0) {
+            autoBootFetchedOpen = true;
+            if (!liveState.items.length) fetchOpenCourses({ silent: true });
+          }
+        } catch (e) {}
+      }
+
+      async function loadCachedLive() {
+        try {
+          var res = await U.api('/api/live-courses', 'GET');
+          if (res && !res.empty && Array.isArray(res.items) && res.items.length) {
+            liveState.items = res.items;
+            liveState.choosed = res.choosed || [];
+            liveState.choosedLoaded = true;
+            liveState.fetchedAt = res.fetchedAt || '';
+            liveState.openCount = res.openCount || 0;
+            syncAllViews();
+          }
+        } catch (e) {}
+      }
+
+      try {
+        var savedAutoSel = localStorage.getItem('grab_open_auto_select');
+        $('openAutoSelectTarget').checked = savedAutoSel !== '0';
+      } catch (eLs) {
+        $('openAutoSelectTarget').checked = true;
+      }
+      $('openAutoSelectTarget').addEventListener('change', function () {
+        try { localStorage.setItem('grab_open_auto_select', this.checked ? '1' : '0'); } catch (eLs2) {}
+      });
+
+      $('btnStart').addEventListener('click', async function () {
+        try {
+          var res = await U.api('/api/start', 'POST', {});
+          $('openAutoSelectTarget').checked = true;
+          try { localStorage.setItem('grab_open_auto_select', '1'); } catch (eLs3) {}
+          U.toast('已启动抢课 (PID ' + res.pid + ')', 'ok');
+          pollStatus();
+        } catch (e) {
+          U.toast(e.message, 'err');
+        }
+      });
+      if ($('btnStop')) {
+        $('btnStop').addEventListener('click', function () {
+          $('openAutoSelectTarget').checked = false;
+          try { localStorage.setItem('grab_open_auto_select', '0'); } catch (eLs4) {}
+        });
+      }
+      U.bindHeaderControls({ onPoll: pollStatus });
+
+      $('hideRoutineLogs').addEventListener('change', function () {
+        $('logBox').classList.toggle('important-only', this.checked);
+        if ($('autoScroll').checked) $('logBox').scrollTop = $('logBox').scrollHeight;
+      });
+      $('btnClearLog').addEventListener('click', function () {
+        $('logBox').innerHTML = '';
+        hasCustomClearNotice = true;
+      });
+      $('btnChoosedFetch').addEventListener('click', fetchChoosedCourses);
+      $('btnOpenRefresh').addEventListener('click', function () {
+        autoRefreshPaused = false;
+        fetchOpenCourses({ silent: false });
+      });
+      $('openSearch').addEventListener('input', renderOpenCourses);
+      $('stLiveMode').addEventListener('change', saveQuickStrategy);
+      $('stAutoReplace').addEventListener('change', saveQuickStrategy);
+      $('stAutoDrop').addEventListener('change', saveQuickStrategy);
+
+      function rescheduleOpenRefresh() {
+        if (openRefreshTimer) {
+          clearInterval(openRefreshTimer);
+          openRefreshTimer = null;
+        }
+        var sec = getRefreshSec();
+        if (sec > 0) {
+          openRefreshTimer = setInterval(function () {
+            if (autoRefreshPaused || document.hidden) return;
+            if (!latestSessionReady || getRefreshSec() <= 0) return;
+            fetchOpenCourses({ silent: true });
+          }, sec * 1000);
+        }
+      }
+
+      try {
+        var savedSec = localStorage.getItem('grab_open_refresh_sec');
+        if (savedSec != null && ['8', '15', '25', '0'].indexOf(savedSec) > -1) {
+          $('openRefreshInterval').value = savedSec;
+        }
+      } catch (eLs5) {}
+
+      $('openRefreshInterval').addEventListener('change', function () {
+        var sec = getRefreshSec();
+        try { localStorage.setItem('grab_open_refresh_sec', String(sec)); } catch (eLs6) {}
+        if (sec > 0) autoRefreshPaused = false;
+        rescheduleOpenRefresh();
+        renderOpenCourses();
+      });
+
+      loadCachedLive();
+      loadInitial();
+      pollStatus();
+      setInterval(pollStatus, 800);
+      rescheduleOpenRefresh();
+    })();
+  </script>
+</body>
+</html>
