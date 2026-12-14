@@ -190,7 +190,15 @@ npm test
 
 > 按时间倒序记录每次功能迭代、逻辑修正与界面调整（完整历史与 Git 提交保持一致）。
 
-### 2026-12-14 · 文档补充上游仓库归属并移除赞赏模块
+### 2026-12-14 · 修复 grab.js 启动崩溃与监控页「上移/置顶」变灰卡住问题
+- **修复 `grab.js` 启动崩溃（`TypeError: Cannot read properties of undefined (reading 'isPlaceholderBase')`）**（`grab.js`）：
+  - 将 `var configIo = require('./lib/config_io');` 提前至 `loadConfig()` 调用之前，消除模块化顺序导致的启动崩溃。
+- **修复「符合条件的课程」中 `↑上移` / `⏫置顶` 变灰卡住与顺位不刷新**（`public/monitor.html`、`lib/runtime_status.js`、`ui.js`、`grab.js`）：
+  - `public/monitor.html` 的 `promoteRule` 与 `addOpenToTargets` 改用 `finally` 确保按钮状态总是复位解锁，并在 `renderRuntimeStatus` 签名 `sig` 中纳入规则顺序、顺位 `prio`、状态与实时人数字段避免跳过重绘；
+  - `lib/runtime_status.js` 新增 `reapplyConfigToSnapshot`，并在 `ui.js` 修改配置、策略、加目标、调顺位或锁/解锁课程时即时重算并刷新展示快照，在 `grab.js` 热重载时同步重排 `lastHits`；
+  - `lib/self_test.js` 补充 `grab.js` 初始化回归与 `reapplyConfigToSnapshot` 单测，扩展至 **252 项** 全通过。
+
+### `2aa67f9` · 2026-12-14 · 文档补充上游开源仓库归属并移除赞赏模块
 - **文档与仓库清理**（`README.md`、移除 `docs/paycode.jpg`）：
   - 在 `README.md` 简介及新增的 `## 上游仓库与致谢` 章节中明确标注上游开源仓库 [`https://github.com/ThisIsLittleSky/grabber`](https://github.com/ThisIsLittleSky/grabber)（原作者 `ThisIsLittleSky`，MIT License）；
   - 删除 `README.md` 中的 `## 赞赏` 章节并移除仓库内 `docs/paycode.jpg` 赞赏码图片。

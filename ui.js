@@ -9,6 +9,7 @@ var catalogImport = require('./lib/catalog_import');
 var liveQuery = require('./lib/live_query');
 var params = require('./lib/params');
 var vacancyProbe = require('./lib/vacancy_probe');
+var runtimeStatusLib = require('./lib/runtime_status');
 
 var ROOT_DIR = __dirname;
 var PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -238,6 +239,12 @@ function makeRunner(rootDir, runnerOpts) {
     }
   }
 
+  function applyConfigSnapshot(cfgObj, opts) {
+    if (!st.runtimeStatus || !cfgObj) return false;
+    st.runtimeStatus = runtimeStatusLib.reapplyConfigToSnapshot(st.runtimeStatus, cfgObj, opts);
+    return true;
+  }
+
   return {
     start: start,
     stop: stop,
@@ -246,6 +253,7 @@ function makeRunner(rootDir, runnerOpts) {
     wakeWithVacancies: wakeWithVacancies,
     clearHardCooldowns: clearHardCooldowns,
     syncLiveSnapshot: syncLiveSnapshot,
+    applyConfigSnapshot: applyConfigSnapshot,
     log: pushLog
   };
 }
@@ -434,6 +442,7 @@ function createServer(rootDir, serverOpts) {
           vacancyProbe.matchOpenItemsToTargets(liveCache.items, checked.config);
         }
         var hotReloaded = runner.notifyConfigUpdated();
+        runner.applyConfigSnapshot(checked.config, { resetCooldowns: true });
         var rtAfter = runtimeFilesState(rootDir, checked.config);
         return sendJson(res, 200, {
           ok: true,
@@ -459,6 +468,7 @@ function createServer(rootDir, serverOpts) {
         liveAutoCooldown.cooldownReason = {};
         liveAutoCooldown.serverQuotaFull = false;
         var hotSt = runner.notifyConfigUpdated();
+        runner.applyConfigSnapshot(chkSt.config, { resetCooldowns: true });
         runner.log('[控制台] 策略已更新（' + (chkSt.config.dryRun ? '干跑' : '实跑') + ' | 上限自动换选=' + (chkSt.config.autoReplaceQuota ? '开' : '关') + ' | 冲突退选=' + (chkSt.config.autoDropConflict ? '开' : '关') + '）', 'info');
         return sendJson(res, 200, { ok: true, config: chkSt.config, hotReloaded: hotSt });
       }
@@ -476,6 +486,7 @@ function createServer(rootDir, serverOpts) {
           vacancyProbe.matchOpenItemsToTargets(liveCache.items, addRes.config);
         }
         var hotAdd = runner.notifyConfigUpdated();
+        runner.applyConfigSnapshot(addRes.config, { resetCooldowns: true });
         runner.log('[控制台] 已加入目标列表: ' + addRes.token + (hotAdd ? '（已热重载）' : ''), 'ok');
         return sendJson(res, 200, { ok: true, token: addRes.token, alreadyExists: !!addRes.alreadyExists, config: addRes.config, hotReloaded: hotAdd });
       }
@@ -493,6 +504,7 @@ function createServer(rootDir, serverOpts) {
           vacancyProbe.matchOpenItemsToTargets(liveCache.items, promRes.config);
         }
         var hotProm = runner.notifyConfigUpdated();
+        runner.applyConfigSnapshot(promRes.config, { resetCooldowns: true });
         runner.log('[控制台] 已调整规则顺位（' + ((promBody && promBody.mode === 'top') ? '置顶' : '上移') + '）: ' + ((promBody && promBody.ruleValue) || '') + (hotProm ? '（已热重载）' : ''), 'info');
         return sendJson(res, 200, { ok: true, config: promRes.config, hotReloaded: hotProm });
       }
@@ -610,6 +622,7 @@ function createServer(rootDir, serverOpts) {
           runner.clearHardCooldowns();
         }
         runner.notifyConfigUpdated();
+        runner.applyConfigSnapshot(nextCfgLock, { resetCooldowns: !shouldLock });
         runner.log('[控制台] 已人工' + (shouldLock ? '锁定' : '解除锁定') + '课程: [' + (lockItem.kch || lockItem.kch_id || '') + '] ' + (lockItem.kcmc || ''), 'info');
         return sendJson(res, 200, { ok: true, locked: shouldLock, lockedCourses: nextLocked, config: nextCfgLock });
       }
@@ -645,6 +658,7 @@ function createServer(rootDir, serverOpts) {
           var nextCfgMan = Object.assign({}, curForMan, { lockedCourses: updatedLocked });
           configIo.saveConfigFile(rootDir, nextCfgMan);
           runner.notifyConfigUpdated();
+          runner.applyConfigSnapshot(nextCfgMan, { resetCooldowns: false });
           if (liveCache) {
             if (Array.isArray(selRes && selRes.choosed)) liveCache.choosed = selRes.choosed;
             var selKch = lockEntry.kch;

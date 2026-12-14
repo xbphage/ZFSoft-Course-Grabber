@@ -211,10 +211,11 @@
           });
           cachedConfig = res.config || cachedConfig;
           U.toast('已' + (mode === 'top' ? '置顶' : '上移') + ' [' + m.ruleValue + ']' + (res.hotReloaded ? '，已热重载' : ''), 'ok');
-          pollStatus();
+          await pollStatus();
         } catch (e) {
           U.toast(e.message, 'err');
-          if (btn) btn.disabled = false;
+        } finally {
+          if (btn && btn.isConnected) btn.disabled = false;
         }
       }
 
@@ -235,10 +236,11 @@
           $('noConfigBanner').classList.toggle('hidden', true);
           syncAllViews();
           U.toast((res.alreadyExists ? '已在目标中: ' : '已加入目标: ') + (res.token || it.kch) + (res.hotReloaded ? '（热重载）' : ''), 'ok');
-          pollStatus();
+          await pollStatus();
         } catch (e) {
           U.toast(e.message, 'err');
-          if (btn) btn.disabled = false;
+        } finally {
+          if (btn && btn.isConnected) btn.disabled = false;
         }
       }
 
@@ -346,6 +348,8 @@
           cc: choosedFromCache,
           rc: rules.length,
           mc: matched.length,
+          rsig: rules.map(function (r) { return [r.prio, r.type, r.value, r.rawFilter, r.status, r.statusLabel].join(':'); }).join('|'),
+          msig: matched.map(function (m) { return [m.prio, m.kch, m.jxb_id, m.ruleType, m.ruleValue, m.actionState, m.enrolled, m.capacity].join(':'); }).join('|'),
           lk: JSON.stringify(liveState.lockedCourses || []),
           nowTick: running ? Math.floor(nowRef / 1000) : 0
         });

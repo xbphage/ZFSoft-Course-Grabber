@@ -8,6 +8,7 @@
 'use strict';
 var fs = require('fs');
 var path = require('path');
+var configIo = require('./lib/config_io');
 var playwright;
 try { playwright = require('playwright'); }
 catch (e) {
@@ -27,7 +28,6 @@ var params = require('./lib/params');
 var matchLib = require('./lib/match');
 var conflictLib = require('./lib/conflict');
 var runtimeStatusLib = require('./lib/runtime_status');
-var configIo = require('./lib/config_io');
 var vacancyProbe = require('./lib/vacancy_probe');
 
 var templates = { ctx: null, query: null, submit: null, jxb: null, xkkz: null, byKklx: {}, tabs: null };
@@ -209,6 +209,25 @@ function maybeHotReloadConfig(opts) {
   state.autoDropConflict = !!diff.config.autoDropConflict;
   state.autoReplaceQuota = !!diff.config.autoReplaceQuota;
   state.lockedCourses = configIo.normalizeLockedCourses(diff.config.lockedCourses);
+
+  if (Array.isArray(state.lastHits) && state.lastHits.length) {
+    var remappedHits = [];
+    for (var hi = 0; hi < state.lastHits.length; hi++) {
+      var oldHit = state.lastHits[hi];
+      if (!oldHit || !oldHit.course) continue;
+      var newMatch = matchLib.matchTargetRule(state.targets, oldHit.course, state.njdm);
+      if (newMatch) {
+        remappedHits.push({
+          course: oldHit.course,
+          kl: oldHit.kl,
+          prio: newMatch.index,
+          rule: newMatch.rule
+        });
+      }
+    }
+    remappedHits.sort(function (a, b) { return a.prio - b.prio; });
+    state.lastHits = remappedHits;
+  }
 
   if (diff.changes.length) {
     if (diff.resetCooldowns) {
