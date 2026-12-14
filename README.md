@@ -172,6 +172,7 @@ grabber-main/
 │   ├── notify.js           # 日志落盘、Webhook 推送与提示音
 │   └── self_test.js        # 纯逻辑单元测试
 └── docs/
+    ├── 开发者维护手册.md      # 架构边界、核心状态机、HTTP API / IPC 契约与维护规范
     ├── 接口分析.md          # 正方选课接口逆向说明
     └── 开发计划2.md         # 独立工具设计与移植方案
 ```
@@ -182,7 +183,7 @@ grabber-main/
 npm test
 ```
 
-更多细节与排查方法可查阅 [使用说明.md](使用说明.md) 与 [docs/接口分析.md](docs/接口分析.md)。
+更多细节与排查方法可查阅 [使用说明.md](使用说明.md)、[docs/开发者维护手册.md](docs/开发者维护手册.md) 与 [docs/接口分析.md](docs/接口分析.md)。
 
 ---
 
@@ -190,7 +191,12 @@ npm test
 
 > 按时间倒序记录每次功能迭代、逻辑修正与界面调整（完整历史与 Git 提交保持一致）。
 
-### 2026-12-14 · 修复 grab.js 启动崩溃与监控页「上移/置顶」变灰卡住问题
+### 2026-12-14 · 新增开发者维护手册并写入 AGENTS 同步维护规范
+- **工程维护文档与 AI 协作规则完善**（`docs/开发者维护手册.md`、`AGENTS.md`、`README.md`）：
+  - 新增 [`docs/开发者维护手册.md`](docs/开发者维护手册.md)，梳理双进程架构、17 个核心文件/模块职责与导出接口、选课流水线与 `do_jxb_id` 铁律、冷却与空位盯盘、门次上限停轮报与回滚、人工锁课保护、`ui.js` 全量 HTTP API 与 IPC 协议及发布自检清单；
+  - 在 [`AGENTS.md`](AGENTS.md) 新增第 2 条强规则「开发者维护手册同步更新（按需强制）」，明确后续改动架构/接口/状态机/配置项时需同步维护该手册，并将维护手册入口接入 [`README.md`](README.md)。
+
+### `03d2004` · 2026-12-14 · 修复 grab.js 启动崩溃与监控页「上移/置顶」变灰卡住问题
 - **修复 `grab.js` 启动崩溃（`TypeError: Cannot read properties of undefined (reading 'isPlaceholderBase')`）**（`grab.js`）：
   - 将 `var configIo = require('./lib/config_io');` 提前至 `loadConfig()` 调用之前，消除模块化顺序导致的启动崩溃。
 - **修复「符合条件的课程」中 `↑上移` / `⏫置顶` 变灰卡住与顺位不刷新**（`public/monitor.html`、`lib/runtime_status.js`、`ui.js`、`grab.js`）：
