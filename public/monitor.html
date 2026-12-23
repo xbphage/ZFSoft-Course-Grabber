@@ -907,6 +907,11 @@
 
       $('btnStart').addEventListener('click', async function () {
         try {
+          var isLive = $('stLiveMode') && $('stLiveMode').checked;
+          if (!isLive) {
+            var ok = window.confirm('⚠️ 警告：当前处于「干跑试探」模式！\n\n干跑模式下不会真正提交选课请求，仅用于检查参数与抓包。\n确认要以干跑试探模式启动吗？（若需真实抢课，请取消并勾选「实跑抢课」）');
+            if (!ok) return;
+          }
           var res = await U.api('/api/start', 'POST', {});
           $('openAutoSelectTarget').checked = true;
           try { localStorage.setItem('grab_open_auto_select', '1'); } catch (eLs3) {}

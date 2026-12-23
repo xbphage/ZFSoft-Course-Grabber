@@ -499,7 +499,7 @@
           waitOpenTimeoutMin: Number($('waitOpenTimeoutMin').value),
           requestTimeoutSec: Number($('requestTimeoutSec').value),
           loginTimeoutMin: Number($('loginTimeoutMin').value),
-          kklxdm: kklxs.length ? kklxs : ['10'],
+          kklxdm: kklxs.length ? kklxs : ['10', '04', '01', '05', '06', '07', '08'],
           dryRun: dryRun,
           headless: $('headless').checked,
           login: {
@@ -528,7 +528,7 @@
         $('njdm_id').value = (cfg.targets && cfg.targets.njdm_id) || '';
         $('priorityMode').value = (cfg.targets && cfg.targets.priorityMode === 'kw_first') ? 'kw_first' : 'kch_first';
 
-        var kklxs = U.splitList(cfg.kklxdm || '10');
+        var kklxs = U.splitList(cfg.kklxdm || ['10', '04', '01', '05', '06', '07', '08']);
         document.querySelectorAll('#kklxChecks input[type="checkbox"]').forEach(function (cb) {
           cb.checked = kklxs.indexOf(cb.value) > -1;
         });
@@ -1249,6 +1249,10 @@
       $('btnStart').addEventListener('click', async function () {
         try {
           var payload = readForm();
+          if (payload.dryRun) {
+            var ok = window.confirm('⚠️ 警告：当前处于「干跑试探」模式！\n\n干跑模式下不会真正提交选课请求，仅用于检查参数与抓包。\n确认要以干跑试探模式启动吗？（若需真实抢课，请取消并切换为「实跑抢课」）');
+            if (!ok) return;
+          }
           await U.api('/api/start', 'POST', payload);
           window.location.href = '/monitor';
         } catch (e) {

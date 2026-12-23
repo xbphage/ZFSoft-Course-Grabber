@@ -564,7 +564,8 @@ function observe(kind, o) {
 }
 
 function attachCapture(page) {
-  page.on('request', function (req) {
+  var target = (page && typeof page.context === 'function') ? page.context() : page;
+  target.on('request', function (req) {
     try {
       var u = req.url();
       var kind = classify(u);
@@ -902,6 +903,24 @@ async function doLogin(skipSavedState) {
       var onIndex = pageState.url.indexOf(cfg.indexPath) > -1;
       var isLoginPage = pageState.url.indexOf('login_slogin') > -1;
       var isErrorOrBlank = !pageState.url || pageState.url === 'about:blank' || pageState.url.indexOf('chrome-error://') === 0;
+      if (!onIndex) {
+        var allPages = page.context().pages();
+        var baseHost = '';
+        try { baseHost = new URL(cfg.base).host; } catch (eHost) {}
+        for (var pi = allPages.length - 1; pi >= 0; pi--) {
+          var cand = allPages[pi];
+          if (cand === page || cand.isClosed()) continue;
+          var cu = cand.url() || '';
+          if (!cu || cu === 'about:blank' || cu.indexOf('chrome-error://') === 0) continue;
+          if (cu.indexOf(cfg.indexPath) > -1 || cu.indexOf('login_slogin') > -1 || (baseHost && cu.indexOf(baseHost) > -1)) {
+            page = cand;
+            log('检测到已在其他标签页打开教务页面，自动切换监听: ' + cu, 'info');
+            nextRetryNetAt = 0;
+            break;
+          }
+        }
+        if (page.url() !== pageState.url) continue;
+      }
       if (isErrorOrBlank) {
         if (!nextRetryNetAt) nextRetryNetAt = Date.now() + waitOpenSec * 1000;
         if (Date.now() >= nextRetryNetAt) {

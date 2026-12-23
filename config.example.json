@@ -14,7 +14,7 @@
   "autoDropConflict": false,
   "autoReplaceQuota": false,
   "lockedCourses": [],
-  "kklxdm": "10",
+  "kklxdm": ["10", "04", "01", "05", "06", "07", "08"],
   "dryRun": true,
   "headless": false,
   "loginTimeoutMin": 5,

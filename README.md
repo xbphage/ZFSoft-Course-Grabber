@@ -191,6 +191,23 @@ npm test
 
 > 按时间倒序记录每次功能迭代、逻辑修正与界面调整（完整历史与 Git 提交保持一致）。
 
+### 2026-12-23 · 修复多标签页/手动打开教务页面时程序未识别并卡在等待恢复的问题
+- **多标签页自动切换与上下文级抓包**（`grab.js`）：
+  - 将 `attachCapture` 由单页 `page.on('request')` 升级为 `page.context().on('request')`，确保跨标签页的选课请求模板也能正常捕获；
+  - 在 `waitForLoginAndCapture` 循环中，若当前页面尚未进入选课主页，自动扫描 `page.context().pages()` 中已打开教务域名/登录页/选课主页的有效标签页并切换监听，避免因手动新建标签页或跳转导致一直卡在 `[等待恢复]`。
+
+### 2026-12-23 · 选课类别默认全选与干跑试探启动二次确认
+- **选课类别默认全选**（`lib/config_io.js`、`config.example.json`、`public/config.html`）：
+  - 将默认 `kklxdm` 由单选 `'10'` 调整为全选 `['10', '04', '01', '05', '06', '07', '08']`。
+- **干跑试探警告与启动二次确认**（`public/config.html`、`public/monitor.html`）：
+  - 在配置页点击「保存并启动抢课」及监控页点击「启动抢课」时，若当前处于干跑试探（`dryRun`）模式，将弹出警告提示并要求用户二次确认后才启动，防止误以为已开启实跑抢课。
+
+### 2026-12-23 · 新增本地一键打包脚本与 GitHub Actions 自动测试/便携版构建
+- **本地一键便携版打包**（`scripts/build-portable.ps1`、`package.json`）：
+  - 新增 `scripts/build-portable.ps1` 并在 `package.json` 注册 `npm run build:portable`，按白名单收集核心代码、`node_modules`、`runtime/node.exe`、`一键启动.bat` 等生成 `grabber-portable-win64.zip`，自动排除 `config.json`、`state.json`、`templates.json`、`*.log` 等敏感与临时文件。
+- **GitHub Actions CI 与自动发布**（`.github/workflows/ci-portable.yml`）：
+  - 在 `push`（`main`/`master` 及 `v*` 标签）、`pull_request` 或手动触发时，自动在 `windows-latest` 环境执行 `npm ci`、全量 `.js` 语法检查（`node --check`）与 `npm test`（252 项），全部通过后打包便携版并上传为 Workflow Artifact；推送 `v*` 标签时自动创建 GitHub Release 并附带 `grabber-portable-win64.zip`。
+
 ### 2026-12-14 · 项目目录迁移至 `ZFSoft-Course-Grabber`
 - **目录结构说明同步**（`README.md`）：
   - 将 `## 项目结构与测试` 中的根目录名称由 `grabber-main/` 更新为 `ZFSoft-Course-Grabber/`，对齐迁移后的项目目录名，并补全上条文档提交 hash（`1496589`）。
