@@ -1234,11 +1234,34 @@
         $('intervalWarn').style.color = (v > 0 && v < 1.5) ? '#dc2626' : '';
       });
 
+      var isDirty = false;
+      function setDirty(flag) {
+        isDirty = !!flag;
+        var btn = $('btnSave');
+        if (!btn) return;
+        btn.textContent = isDirty ? '保存配置 *（未保存）' : '保存配置';
+        btn.classList.toggle('btn-warn', isDirty);
+        btn.classList.toggle('btn-primary', !isDirty);
+      }
+
+      document.addEventListener('input', function (e) {
+        if (e.target && e.target.closest && e.target.closest('main')) setDirty(true);
+      });
+      document.addEventListener('change', function (e) {
+        if (e.target && e.target.closest && e.target.closest('main')) setDirty(true);
+      });
+      window.addEventListener('beforeunload', function (e) {
+        if (!isDirty) return;
+        e.preventDefault();
+        e.returnValue = '';
+      });
+
       $('btnSave').addEventListener('click', async function () {
         try {
           var res = await U.api('/api/config', 'POST', readForm());
           liveState.lockedCourses = (res.config && res.config.lockedCourses) || liveState.lockedCourses;
           fillForm(res.config);
+          setDirty(false);
           U.toast('已保存到 config.json（目标 ' + res.targetsCount + ' 项）' + (res.hotReloaded ? ' · 运行中进程将自动热重载' : ''), 'ok');
           pollStatus();
         } catch (e) {
@@ -1254,6 +1277,7 @@
             if (!ok) return;
           }
           await U.api('/api/start', 'POST', payload);
+          setDirty(false);
           window.location.href = '/monitor';
         } catch (e) {
           U.toast(e.message, 'err');
